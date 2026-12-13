@@ -18,11 +18,11 @@ namespace AscentSchools.Data.Repositories.School
         private readonly IConnectionFactory _db;
         public MessagingRepository(IConnectionFactory db) { _db = db; }
 
-        // The school's current academic year — same subquery used by attendance (Phase 66/67).
+        // The school's current academic year: the one marked Current, else the latest Active year.
         private const string CurrentYear = @"
             (SELECT TOP 1 academic_year_id FROM academic_years
              WHERE school_id = @schoolId AND status = 'Active'
-             ORDER BY academic_year_id DESC)";
+             ORDER BY is_current DESC, academic_year_id DESC)";
 
         // Server runs US Eastern (Phase 98) — every server-stamped message time must be IST.
         private const string IstNow =

@@ -93,12 +93,25 @@ function Send-FtpTree {
             }
         }
 
-    # Upload files
+    # Upload files. index.html goes LAST: it names the hashed assets/*.js, so if the upload dies
+    # part-way the live site must still point at the previous (complete) build, not at new
+    # scripts that never arrived (this broke a school app once). Each file is retried — this
+    # host drops FTP connections now and then ("connection was closed" / transient 550).
     $count = 0
-    Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {
+    Get-ChildItem -LiteralPath $root -Recurse -File |
+        Sort-Object { if ($_.Name -ieq 'index.html') { 1 } else { 0 } } |
+        ForEach-Object {
         $rel = $_.FullName.Substring($root.Length)
         if ((Test-Excluded $rel) -or ($ExcludeFiles -contains $_.Name)) { return }
-        Send-FtpFile $_.FullName (Get-FtpUri $Config $RemotePath $rel) $cred $passive
+        $uri = Get-FtpUri $Config $RemotePath $rel
+        for ($attempt = 1; ; $attempt++) {
+            try { Send-FtpFile $_.FullName $uri $cred $passive; break }
+            catch {
+                if ($attempt -ge 4) { throw }
+                Write-Host "  retry $attempt for $rel ($($_.Exception.Message))" -ForegroundColor Yellow
+                Start-Sleep -Seconds (10 * $attempt)
+            }
+        }
         $count++
         if ($count % 25 -eq 0) { Write-Host "  ...$count files" }
     }

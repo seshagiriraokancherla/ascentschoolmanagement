@@ -101,7 +101,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)
+                            ORDER BY is_current DESC, academic_year_id DESC)
                       ORDER BY student_name",
                     new { classId, sectionId, schoolId }).ToList();
 
@@ -128,7 +128,8 @@ namespace AscentSchools.Data.Repositories.School
                         dayMap[rec.DayNo] = rec.Status == "Present" ? "P"
                                           : rec.Status == "Absent"  ? "A"
                                           : rec.Status == "Late"    ? "L"
-                                          : rec.Status == "HalfDay" ? "H"
+                                          : rec.Status == "HalfDay" ? "HD"
+                                          : rec.Status == "Holiday" ? "H"
                                           : rec.Status?.Substring(0, 1).ToUpper() ?? "";
                         if (rec.Status == "Present") p++;
                         else if (rec.Status == "Absent") a++;
@@ -262,8 +263,10 @@ namespace AscentSchools.Data.Repositories.School
                             }
                             else if (m.IsAbsent)
                             {
-                                subjMarks[sub.SubjectName] = "AB";
+                                // Absent = written test only; internal (activity) marks still count.
+                                subjMarks[sub.SubjectName] = AbsentCell(m.ActivityMarks);
                                 failedSubjs.Add(sub.SubjectName);
+                                obtained += m.ActivityMarks ?? 0;
                                 max += m.MaxMarks + (m.ActivityMaxMarks ?? 0);
                             }
                             else
@@ -388,7 +391,7 @@ namespace AscentSchools.Data.Repositories.School
                                 {
                                     var m = examMarks[s.StudentId].FirstOrDefault(x => x.SubjectId == sub.SubjectId);
                                     if (m == null)       { subjMarks[sub.SubjectName] = "—"; }
-                                    else if (m.IsAbsent) { subjMarks[sub.SubjectName] = "AB"; max += m.MaxMarks + (m.ActivityMaxMarks ?? 0); }
+                                    else if (m.IsAbsent) { subjMarks[sub.SubjectName] = AbsentCell(m.ActivityMarks); obtained += m.ActivityMarks ?? 0; max += m.MaxMarks + (m.ActivityMaxMarks ?? 0); }
                                     else
                                     {
                                         var subObt = m.MarksObtained + (m.ActivityMarks ?? 0);
@@ -412,7 +415,7 @@ namespace AscentSchools.Data.Repositories.School
                         int rank = 1;
                         var ranked = computed.Select((r, i) =>
                         {
-                            if (i > 0 && r.Percentage != computed[i - 1].Percentage) rank = i + 1;
+                            if (i > 0 && r.Percentage != computed[i - 1].Percentage) rank++;   // dense: 1, 1, 2
                             return new ExamTopperRowDto
                             {
                                 Rank          = rank,
@@ -506,7 +509,7 @@ namespace AscentSchools.Data.Repositories.School
                         {
                             var m = marksLookup[s.StudentId].FirstOrDefault(x => x.SubjectId == sub.SubjectId);
                             if (m == null)             { subjMarks[sub.SubjectName] = "—"; }
-                            else if (m.IsAbsent)       { subjMarks[sub.SubjectName] = "AB"; max += m.MaxMarks + (m.ActivityMaxMarks ?? 0); }
+                            else if (m.IsAbsent)       { subjMarks[sub.SubjectName] = AbsentCell(m.ActivityMarks); obtained += m.ActivityMarks ?? 0; max += m.MaxMarks + (m.ActivityMaxMarks ?? 0); }
                             else
                             {
                                 var subObt = m.MarksObtained + (m.ActivityMarks ?? 0);
@@ -538,7 +541,7 @@ namespace AscentSchools.Data.Repositories.School
                         var ranked = sorted.Select((r, i) =>
                         {
                             if (i > 0 && r.Percentage != sorted[i - 1].Percentage)
-                                displayRank = i + 1;
+                                displayRank++;   // dense: 1, 1, 2
                             return new ExamTopperRowDto
                             {
                                 Rank          = displayRank,
@@ -776,7 +779,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND s.academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)
+                            ORDER BY is_current DESC, academic_year_id DESC)
                       GROUP BY sa.attendance_date, s.class_id, c.class_name,
                                s.section_id, sec.section_name
                       ORDER BY sa.attendance_date, c.class_name, sec.section_name",
@@ -882,7 +885,7 @@ namespace AscentSchools.Data.Repositories.School
                             foreach (var m in examMarks)
                             {
                                 eMax += m.MaxMarks + (m.ActivityMaxMarks ?? 0);
-                                if (!m.IsAbsent) eObt += m.MarksObtained + (m.ActivityMarks ?? 0);
+                                eObt += m.IsAbsent ? (m.ActivityMarks ?? 0) : m.MarksObtained + (m.ActivityMarks ?? 0);
                             }
                             examTotals[et.ExamTypeName] = $"{eObt}/{eMax}";
                             grandObt += eObt;
@@ -912,7 +915,7 @@ namespace AscentSchools.Data.Repositories.School
                         var ranked = sorted.Select((r, i) =>
                         {
                             if (i > 0 && r.Percentage != sorted[i - 1].Percentage)
-                                displayRank = i + 1;
+                                displayRank++;   // dense: 1, 1, 2
                             return new AcademicYearTopperRowDto
                             {
                                 Rank          = displayRank,
@@ -1023,6 +1026,203 @@ namespace AscentSchools.Data.Repositories.School
         // while students lives per-tenant. Matches primarily by student_unique_id (stable
         // across promotions); falls back to admission_no for links that predate that column
         // or haven't been refreshed by a re-login yet — see [[parent-children-student-unique-id]].
+        // ── Fee Outstanding ────────────────────────────────────────────────────
+        // Same arithmetic as the fee collection screens (FeeRepository.GetCrossYearFeeSummary):
+        // per line = structure − paid − concession, school fees from fee_structures (admission_type
+        // aware), transport from bus_fee_structures on the student's route, hostel from
+        // hostel_fee_structures on the student's hostel. Set-based so a whole school loads in one go.
+        // Students: the selected year only, status Active/'Y' (Blocked / TC / Inactive excluded;
+        // detained students stay — they are still Active).
+        public FeeOutstandingReportDto GetFeeOutstanding(
+            string tenantDbName, int schoolId, int academicYearId,
+            int? classId, int? sectionId, string category, bool onlyDues)
+        {
+            var cat = (category ?? "all").Trim().ToLowerInvariant();
+            bool wantSchoolFees = cat != "transport" && cat != "hostel";
+            bool wantTransport  = cat == "all" || cat == "transport";
+            bool wantHostel     = cat == "all" || cat == "hostel";
+
+            // fee_structures rows whose fee type is transport/hostel are ignored everywhere
+            // (those fees come from bus/hostel structures) — "all" = admission + school + other.
+            string feeWhere = cat == "all"
+                ? "NOT (" + FeeRepository.BuildCategoryFilter("transport") + ") AND NOT (" +
+                  FeeRepository.BuildCategoryFilter("hostel") + ")"
+                : FeeRepository.BuildCategoryFilter(cat == "school" || cat == "admission" ? cat : "other");
+
+            const string studentFilter =
+                @"s.school_id = @schoolId AND s.academic_year_id = @academicYearId
+                  AND s.status IN ('Active','Y')
+                  AND (@classId   IS NULL OR s.class_id   = @classId)
+                  AND (@sectionId IS NULL OR s.section_id = @sectionId)";
+
+            var args = new { schoolId, academicYearId, classId, sectionId };
+
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+            {
+                var students = conn.Query<FeeOutstandingRowDto>(
+                    $@"SELECT s.student_id StudentId, s.admission_no AdmissionNo, s.student_name StudentName,
+                              s.class_id ClassId, c.class_name ClassName,
+                              ISNULL(sec.section_name, '') SectionName,
+                              s.father_mobile FatherMobile
+                       FROM students s
+                       LEFT JOIN classes  c   ON c.class_id     = s.class_id
+                       LEFT JOIN sections sec ON sec.section_id = s.section_id
+                       WHERE {studentFilter}
+                       ORDER BY ISNULL(c.sequence_no, 9999), c.class_name,
+                                ISNULL(sec.section_name, ''), s.student_name",
+                    args).ToList();
+
+                var lines = new List<FeeOutstandingLine>();
+
+                if (wantSchoolFees)
+                    lines.AddRange(conn.Query<FeeOutstandingLine>(
+                        $@"SELECT s.student_id StudentId, fs.term_id TermId, fs.fee_period_id FeePeriodId,
+                                  fs.amount Amount,
+                                  ISNULL(pd.paid, 0) Paid, ISNULL(cn.conc, 0) Concession
+                           FROM students s
+                           JOIN fee_structures fs
+                             ON fs.class_id = s.class_id AND fs.fee_category_id = s.fee_category_id
+                            AND fs.academic_year_id = s.academic_year_id AND fs.school_id = s.school_id
+                            AND ISNULL(fs.status, 'Active') <> 'Inactive'
+                            AND (fs.admission_type IS NULL OR fs.admission_type = s.join_type)
+                           JOIN fee_types ft ON ft.fee_type_id = fs.fee_type_id
+                           OUTER APPLY (
+                               SELECT SUM(ri.net_amount) paid
+                               FROM fee_receipt_items ri
+                               JOIN fee_receipts r ON r.receipt_id = ri.receipt_id
+                               WHERE ri.fee_type_id = fs.fee_type_id
+                                 AND ISNULL(ri.term_id, 0)       = ISNULL(fs.term_id, 0)
+                                 AND ISNULL(ri.fee_period_id, 0) = ISNULL(fs.fee_period_id, 0)
+                                 AND r.student_id = s.student_id AND r.status = 'Active'
+                                 AND ri.school_id = @schoolId) pd
+                           OUTER APPLY (
+                               SELECT SUM(fc.amount) conc
+                               FROM fee_concessions fc
+                               WHERE fc.student_id = s.student_id AND fc.fee_type_id = fs.fee_type_id
+                                 AND fc.school_id = @schoolId AND fc.status = 'Active'
+                                 AND ISNULL(fc.term_id, 0)       = ISNULL(fs.term_id, 0)
+                                 AND ISNULL(fc.fee_period_id, 0) = ISNULL(fs.fee_period_id, 0)) cn
+                           WHERE {studentFilter} AND ({feeWhere})",
+                        args));
+
+                if (wantTransport)
+                    lines.AddRange(conn.Query<FeeOutstandingLine>(
+                        $@"SELECT s.student_id StudentId, bfs.term_id TermId, bfs.fee_period_id FeePeriodId,
+                                  bfs.amount Amount,
+                                  ISNULL(pd.paid, 0) Paid, ISNULL(cn.conc, 0) Concession
+                           FROM students s
+                           JOIN bus_fee_structures bfs
+                             ON bfs.route_id = s.bus_route_id AND bfs.academic_year_id = s.academic_year_id
+                            AND bfs.school_id = s.school_id
+                           OUTER APPLY (
+                               SELECT SUM(fri.net_amount) paid
+                               FROM fee_receipt_items fri
+                               JOIN fee_receipts fr ON fr.receipt_id = fri.receipt_id
+                               WHERE fri.bus_route_id = bfs.route_id
+                                 AND ISNULL(fri.term_id, 0)       = ISNULL(bfs.term_id, 0)
+                                 AND ISNULL(fri.fee_period_id, 0) = ISNULL(bfs.fee_period_id, 0)
+                                 AND fr.student_id = s.student_id AND fr.status = 'Active'
+                                 AND fri.school_id = @schoolId) pd
+                           OUTER APPLY (
+                               SELECT SUM(fc.amount) conc
+                               FROM fee_concessions fc
+                               WHERE fc.student_id = s.student_id AND fc.bus_route_id = bfs.route_id
+                                 AND fc.school_id = @schoolId AND fc.status = 'Active'
+                                 AND ISNULL(fc.term_id, 0)       = ISNULL(bfs.term_id, 0)
+                                 AND ISNULL(fc.fee_period_id, 0) = ISNULL(bfs.fee_period_id, 0)) cn
+                           WHERE {studentFilter} AND s.bus_route_id IS NOT NULL",
+                        args));
+
+                if (wantHostel)
+                    lines.AddRange(conn.Query<FeeOutstandingLine>(
+                        $@"SELECT s.student_id StudentId, hfs.term_id TermId, hfs.fee_period_id FeePeriodId,
+                                  hfs.amount Amount,
+                                  ISNULL(pd.paid, 0) Paid, ISNULL(cn.conc, 0) Concession
+                           FROM students s
+                           JOIN hostel_fee_structures hfs
+                             ON hfs.hostel_id = s.hostel_id AND hfs.academic_year_id = s.academic_year_id
+                            AND hfs.school_id = s.school_id
+                           OUTER APPLY (
+                               SELECT SUM(fri.net_amount) paid
+                               FROM fee_receipt_items fri
+                               JOIN fee_receipts fr ON fr.receipt_id = fri.receipt_id
+                               WHERE fri.hostel_id = hfs.hostel_id
+                                 AND ISNULL(fri.term_id, 0)       = ISNULL(hfs.term_id, 0)
+                                 AND ISNULL(fri.fee_period_id, 0) = ISNULL(hfs.fee_period_id, 0)
+                                 AND fr.student_id = s.student_id AND fr.status = 'Active'
+                                 AND fri.school_id = @schoolId) pd
+                           OUTER APPLY (
+                               SELECT SUM(fc.amount) conc
+                               FROM fee_concessions fc
+                               WHERE fc.student_id = s.student_id AND fc.hostel_id = hfs.hostel_id
+                                 AND fc.school_id = @schoolId AND fc.status = 'Active'
+                                 AND ISNULL(fc.term_id, 0)       = ISNULL(hfs.term_id, 0)
+                                 AND ISNULL(fc.fee_period_id, 0) = ISNULL(hfs.fee_period_id, 0)) cn
+                           WHERE {studentFilter} AND s.hostel_id IS NOT NULL",
+                        args));
+
+                // Term / month columns: only those that actually carry a fee line — terms first
+                // (order_no), then months (sequence_no), then lines with neither.
+                var termIds   = lines.Where(l => l.TermId.HasValue).Select(l => l.TermId.Value).Distinct().ToList();
+                var periodIds = lines.Where(l => !l.TermId.HasValue && l.FeePeriodId.HasValue)
+                                     .Select(l => l.FeePeriodId.Value).Distinct().ToList();
+
+                var columns = new List<FeeOutstandingColumnDto>();
+                if (termIds.Count > 0)
+                    columns.AddRange(conn.Query<FeeOutstandingColumnDto>(
+                        @"SELECT 'T' + CAST(term_id AS VARCHAR(10)) [Key], term_name Label
+                          FROM terms WHERE term_id IN @termIds
+                          ORDER BY ISNULL(order_no, 9999), term_name",
+                        new { termIds }));
+                if (periodIds.Count > 0)
+                    columns.AddRange(conn.Query<FeeOutstandingColumnDto>(
+                        @"SELECT 'P' + CAST(fee_period_id AS VARCHAR(10)) [Key], period_label Label
+                          FROM fee_periods WHERE fee_period_id IN @periodIds
+                          ORDER BY ISNULL(sequence_no, 9999), year_no, month_no",
+                        new { periodIds }));
+                if (lines.Any(l => !l.TermId.HasValue && !l.FeePeriodId.HasValue))
+                    columns.Add(new FeeOutstandingColumnDto { Key = "X", Label = "No Term" });
+
+                var colIndex  = columns.Select((c, i) => new { c.Key, i }).ToDictionary(x => x.Key, x => x.i);
+                var byStudent = lines.ToLookup(l => l.StudentId);
+
+                var result = new FeeOutstandingReportDto { Columns = columns };
+                foreach (var st in students)
+                {
+                    var due = new decimal?[columns.Count];
+                    foreach (var l in byStudent[st.StudentId])
+                    {
+                        // Clamped at 0: an over-paid line never offsets another line's dues.
+                        var lineDue = Math.Max(0m, l.Amount - l.Paid - l.Concession);
+                        st.TotalFee    += l.Amount;
+                        st.Concession  += l.Concession;
+                        st.Paid        += l.Paid;
+                        st.Outstanding += lineDue;
+
+                        var key = l.TermId.HasValue ? "T" + l.TermId
+                                : l.FeePeriodId.HasValue ? "P" + l.FeePeriodId : "X";
+                        int idx;
+                        if (colIndex.TryGetValue(key, out idx))
+                            due[idx] = (due[idx] ?? 0m) + lineDue;
+                    }
+                    st.TermDue = due.ToList();
+                    if (onlyDues && st.Outstanding <= 0) continue;
+                    result.Rows.Add(st);
+                }
+                return result;
+            }
+        }
+
+        private class FeeOutstandingLine
+        {
+            public long    StudentId   { get; set; }
+            public int?    TermId      { get; set; }
+            public int?    FeePeriodId { get; set; }
+            public decimal Amount      { get; set; }
+            public decimal Paid        { get; set; }
+            public decimal Concession  { get; set; }
+        }
+
         public IEnumerable<MobileAppAdoptionRowDto> GetMobileAppAdoption(
             string tenantDbName, int groupId, int schoolId, int? academicYearId, int? classId, int? sectionId)
         {
@@ -1103,6 +1303,10 @@ namespace AscentSchools.Data.Repositories.School
         private class AdoptionRosterRow { public long StudentId { get; set; } public int? StudentUniqueId { get; set; } public string AdmissionNo { get; set; } public string StudentName { get; set; } public string ClassName { get; set; } public string SectionName { get; set; } }
         private class AdoptionLinkRow   { public int ParentId { get; set; } public int? StudentUniqueId { get; set; } public string AdmissionNo { get; set; } public DateTime LinkedAt { get; set; } }
         private class AdoptionPushRow   { public int ParentId { get; set; } public DateTime? LastActive { get; set; } }
+
+        // Absent = absent for the written test only: show any internal marks as "8 (AB)".
+        private static string AbsentCell(decimal? activityMarks)
+            => activityMarks.HasValue ? $"{activityMarks.Value:0.##} (AB)" : "AB";
 
         private class TopperMarkRowWithExam  { public long StudentId { get; set; } public int SubjectId { get; set; } public int ExamTypeId { get; set; } public decimal MarksObtained { get; set; } public decimal MaxMarks { get; set; } public bool IsAbsent { get; set; } public decimal? ActivityMarks { get; set; } public decimal? ActivityMaxMarks { get; set; } }
         private class TopperStudentMeta  { public long StudentId { get; set; } public string AdmissionNo { get; set; } public string StudentName { get; set; } public string ClassName { get; set; } public string SectionName { get; set; } public int ClassId { get; set; } public int SectionId { get; set; } }

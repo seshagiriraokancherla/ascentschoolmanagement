@@ -1,3 +1,4 @@
+using AscentSchools.API.Helpers;
 using AscentSchools.Core.DTOs.School.Attendance;
 using AscentSchools.Data.ConnectionFactory;
 using AscentSchools.Data.Repositories.School;
@@ -80,6 +81,62 @@ namespace AscentSchools.API.Controllers.School
 
             var summary = _repo.GetMonthlySummary(Tenant.TenantDbName, Tenant.SchoolId, classId, sectionId, month, year);
             return Ok(summary);
+        }
+
+        // GET /school/attendance/month?classId=5&sectionId=2&month=6&year=2026
+        // Monthly entry grid: students × days with stored statuses + holiday days.
+        [HttpGet, Route("month")]
+        public HttpResponseMessage GetMonthAttendance(
+            [FromUri] int classId, [FromUri] int sectionId, [FromUri] int month, [FromUri] int year)
+        {
+            if (classId <= 0 || sectionId <= 0)
+                return BadRequest("classId and sectionId are required.");
+            if (month < 1 || month > 12 || year < 2000 || year > 2100)
+                return BadRequest("Valid month (1-12) and year are required.");
+
+            var today = TimeHelper.IstToday().ToString("yyyy-MM-dd");
+            return Ok(_repo.GetMonthAttendance(Tenant.TenantDbName, Tenant.SchoolId,
+                                               classId, sectionId, month, year, today));
+        }
+
+        // POST /school/attendance/month — save a month of P/A for one section in one go.
+        [HttpPost, Route("month")]
+        public HttpResponseMessage SaveMonthAttendance([FromBody] SaveMonthAttendanceRequest request)
+        {
+            if (request == null)
+                return BadRequest("Request body is required.");
+            if (request.ClassId <= 0 || request.SectionId <= 0)
+                return BadRequest("classId and sectionId are required.");
+            if (request.Month < 1 || request.Month > 12 || request.Year < 2000 || request.Year > 2100)
+                return BadRequest("Valid month (1-12) and year are required.");
+            if (request.Entries == null || request.Entries.Count == 0)
+                return BadRequest("Nothing to save.");
+            if (request.Entries.Count > 10000)
+                return BadRequest("Too many entries in one save.");
+
+            var validStatuses = new[] { "Present", "Absent", "Late", "HalfDay", "Holiday" };
+            if (request.Entries.Any(e => !validStatuses.Contains(e.Status)))
+                return BadRequest("Status must be Present, Absent, Late, HalfDay or Holiday.");
+
+            int daysInMonth = DateTime.DaysInMonth(request.Year, request.Month);
+            if (request.Entries.Any(e => e.Day < 1 || e.Day > daysInMonth))
+                return BadRequest("A day is outside the selected month.");
+
+            var today = TimeHelper.IstToday();
+            if (request.Entries.Any(e => new DateTime(request.Year, request.Month, e.Day) > today))
+                return BadRequest("Attendance cannot be saved for a future date.");
+
+            if (request.Entries.GroupBy(e => new { e.StudentId, e.Day }).Any(g => g.Count() > 1))
+                return BadRequest("The same student and day appears more than once.");
+
+            var allowed = _repo.GetSectionStudentIds(Tenant.TenantDbName, Tenant.SchoolId,
+                                                     request.ClassId, request.SectionId);
+            if (request.Entries.Any(e => !allowed.Contains(e.StudentId)))
+                return BadRequest("Some students do not belong to this class and section. Reload and try again.");
+
+            var count = _repo.SaveMonthAttendance(Tenant.TenantDbName, Tenant.SchoolId, Tenant.FullName,
+                                                  request.Month, request.Year, request.Entries);
+            return Ok(count, $"Attendance saved ({count} entries).");
         }
 
         // GET /school/attendance/monthly-export?month=7&year=2026

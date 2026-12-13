@@ -18,6 +18,7 @@ namespace AscentSyncTool.Models
         public string    RemarksDet     { get; set; }
         public string    FeeReceiptStat { get; set; }   // A / D
         public string    DeletResn      { get; set; }
+        public string    RouteName      { get; set; }   // bus rows only — not a column; resolves FeeMasterID (RouteID)
     }
 
     // ── Legacy SAS_StudentMaster (subset used for export + display) ────────────

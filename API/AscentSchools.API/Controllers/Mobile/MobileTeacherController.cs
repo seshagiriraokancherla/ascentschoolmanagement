@@ -350,6 +350,9 @@ namespace AscentSchools.API.Controllers.Mobile
                 }),
             };
 
+            var invalid = MarksRepository.ValidateEntries(saveReq);
+            if (invalid != null) return Fail(HttpStatusCode.BadRequest, invalid);
+
             _marks.SaveMarks(Teacher.DbName, Teacher.SchoolId, Teacher.FullName, saveReq);
             return Ok(true, "Marks saved.");
         }

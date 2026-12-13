@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react'
 import {
   Card, Select, InputNumber, Button, Table, Checkbox,
-  Space, Typography, Spin, App as AntApp, Row, Col, Tag,
+  Space, Typography, Spin, App as AntApp, Row, Col, Tag, Alert,
 } from 'antd'
-import { SaveOutlined, SearchOutlined, FilePdfOutlined, FileExcelOutlined } from '@ant-design/icons'
+import {
+  SaveOutlined, SearchOutlined, FilePdfOutlined, FileExcelOutlined,
+  DownloadOutlined, UploadOutlined,
+} from '@ant-design/icons'
 import api, { apiError } from '../../api/axiosInstance'
 import { useBrandingStore } from '../../store/brandingStore'
 import { exportPdf, exportCsv } from '../reports/reportUtils'
+import { buildMarksTemplate } from './marksCsv'
+import MarksImportModal from './MarksImportModal'
 
 const { Title, Text } = Typography
 
@@ -16,8 +21,9 @@ const num = v => String(Math.round(Number(v) * 100) / 100)
 /**
  * Build the export table from a SAVED marks grid (server response, not the on-screen edits).
  * Subjects with an activity component get two columns (Act, Marks); others get one (Marks).
- * Total = Σ(marks + activity) over all subjects, out of Σ(max + activity max) — absent and
- * not-entered subjects count 0 but still carry their max.
+ * Total = Σ(marks + activity) over all subjects, out of Σ(max + activity max) — not-entered
+ * subjects count 0 but still carry their max. Absent = absent for the written test only, so an
+ * absent subject still counts its activity (internal) marks.
  */
 function buildMarksExport(grid) {
   const subjects = grid.subjects
@@ -41,8 +47,9 @@ function buildMarksExport(grid) {
       const saved = c.isAbsent || c.marksObtained != null || c.activityMarks != null
       if (saved) anySaved = true
       if (c.isAbsent) {
-        if (sub.hasActivity) cells.push('AB')
+        if (sub.hasActivity) cells.push(c.activityMarks != null ? num(c.activityMarks) : '-')
         cells.push('AB')
+        total += sub.hasActivity ? Number(c.activityMarks || 0) : 0
         return
       }
       if (sub.hasActivity) cells.push(c.activityMarks != null ? num(c.activityMarks) : '-')
@@ -93,6 +100,8 @@ export default function MarksEntryPage() {
   const [saving,  setSaving]  = useState(false)
   const [dirty,   setDirty]   = useState(false)   // edits on screen not yet saved
   const [exporting, setExporting] = useState(null) // 'pdf' | 'csv' | null
+  const [importOpen, setImportOpen] = useState(false)
+  const [imported,   setImported]   = useState(() => new Set())  // cell keys changed by the last CSV import
 
   const schoolName = useBrandingStore(s => s.branding.displayName)
 
@@ -137,7 +146,7 @@ export default function MarksEntryPage() {
       g.rows.forEach(row => {
         row.marks.forEach(cell => {
           initial[`${row.studentId}_${cell.subjectId}`] = {
-            marks:    cell.marksObtained ?? '',
+            marks:    cell.isAbsent ? '' : (cell.marksObtained ?? ''),
             activity: cell.activityMarks ?? '',
             absent:   cell.isAbsent,
           }
@@ -145,11 +154,46 @@ export default function MarksEntryPage() {
       })
       setMarks(initial)
       setDirty(false)
+      setImported(new Set())
     } catch (e) {
       message.error(apiError(e, 'Failed to load marks grid.'))
     } finally {
       setLoading(false)
     }
+  }
+
+  // Labels + ids of the current selection (template context row, file names).
+  const selectionCtx = () => ({
+    academicYearId: selectedYear, examTypeId: selectedExamType,
+    classId: selectedClass,       sectionId: selectedSection,
+    yearLabel:    academicYears.find(y => y.academicYearId === selectedYear)?.academicYear || '',
+    examLabel:    examTypes.find(e => e.examTypeId === selectedExamType)?.examTypeName || '',
+    classLabel:   classes.find(c => c.classId === selectedClass)?.className || '',
+    sectionLabel: sections.find(s => s.sectionId === selectedSection)?.sectionName || '',
+  })
+
+  const fileBase = (prefix, ctx) =>
+    `${prefix}_${ctx.examLabel}_${ctx.classLabel}_${ctx.sectionLabel}_${ctx.yearLabel}`
+      .replace(/[^A-Za-z0-9_-]+/g, '_')
+
+  // Template = the grid as it is on screen (saved marks + any unsaved edits).
+  const downloadTemplate = () => {
+    const ctx = selectionCtx()
+    const csv = buildMarksTemplate(grid, marks, ctx)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${fileBase('marks_template', ctx)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const applyImport = (updates, changedCells) => {
+    setMarks(prev => ({ ...prev, ...updates }))
+    setImported(new Set(Object.keys(updates)))
+    setDirty(true)
+    setImportOpen(false)
+    message.success(`Applied ${changedCells} cell(s) from the file — review the highlighted cells and click Save All.`)
   }
 
   const patchCell = (studentId, subjectId, patch) => {
@@ -216,7 +260,8 @@ export default function MarksEntryPage() {
 
   const handleAbsent = (studentId, subjectId, checked) => {
     patchCell(studentId, subjectId,
-      checked ? { absent: true, marks: '', activity: '' } : { absent: false })
+      // Absent = absent for the written test only: clear the written marks, keep internal marks.
+      checked ? { absent: true, marks: '' } : { absent: false })
   }
 
   const handleSave = async () => {
@@ -237,7 +282,7 @@ export default function MarksEntryPage() {
             examId:           sub.examId ?? null,
             marksObtained:    cell.absent ? 0 : (parseFloat(cell.marks) || 0),
             maxMarks:         sub.maxMarks,
-            activityMarks:    (sub.hasActivity && !cell.absent && hasActivity)
+            activityMarks:    (sub.hasActivity && hasActivity)
                                 ? parseFloat(cell.activity) : null,
             activityMaxMarks: sub.hasActivity ? sub.activityMaxMarks : null,
             isAbsent:         cell.absent || false,
@@ -259,8 +304,9 @@ export default function MarksEntryPage() {
       })
       message.success('Marks saved successfully.')
       setDirty(false)
+      setImported(new Set())
     } catch (e) {
-      message.error(e.message || 'Failed to save marks.')
+      message.error(apiError(e, 'Failed to save marks.'))
     } finally {
       setSaving(false)
     }
@@ -297,15 +343,16 @@ export default function MarksEntryPage() {
             const key  = `${row.studentId}_${sub.subjectId}`
             const cell = marks[key] || { marks: '', activity: '', absent: false }
             return (
-              <Space direction="vertical" size={2} style={{ width: '100%' }}>
+              <Space direction="vertical" size={2}
+                     style={{ width: '100%', borderRadius: 4,
+                              ...(imported.has(key) ? { background: '#fffbe6', outline: '1px solid #ffe58f' } : {}) }}>
                 <Space size={4} style={{ justifyContent: 'center' }}>
                   {sub.hasActivity && (
                     <InputNumber
                       size="small"
                       min={0}
                       max={sub.activityMaxMarks}
-                      value={cell.absent ? null : cell.activity}
-                      disabled={cell.absent}
+                      value={cell.activity}
                       onChange={v => patchCell(row.studentId, sub.subjectId, { activity: v })}
                       style={{ width: 64 }}
                       placeholder="Act"
@@ -403,6 +450,14 @@ export default function MarksEntryPage() {
           title={`${grid.rows.length} students · ${grid.subjects.length} subjects`}
           extra={
             <Space wrap>
+              <Button icon={<DownloadOutlined />} disabled={grid.rows.length === 0}
+                      onClick={downloadTemplate}>
+                Download Template
+              </Button>
+              <Button icon={<UploadOutlined />} disabled={grid.rows.length === 0}
+                      onClick={() => setImportOpen(true)}>
+                Import CSV
+              </Button>
               <Button icon={<FilePdfOutlined />} loading={exporting === 'pdf'}
                       disabled={grid.rows.length === 0 || exporting !== null}
                       onClick={() => handleExport('pdf')}>
@@ -419,6 +474,10 @@ export default function MarksEntryPage() {
             </Space>
           }
         >
+          {imported.size > 0 && dirty && (
+            <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                   message={`${imported.size} cell(s) imported from CSV are highlighted and NOT saved yet — click Save All to save them.`} />
+          )}
           <Table
             dataSource={grid.rows}
             columns={columns}
@@ -428,6 +487,17 @@ export default function MarksEntryPage() {
             size="middle"
           />
         </Card>
+      )}
+
+      {grid && (
+        <MarksImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          onApply={applyImport}
+          grid={grid}
+          marks={marks}
+          ctx={selectionCtx()}
+        />
       )}
 
       {grid && !loading && grid.subjects.length === 0 && (

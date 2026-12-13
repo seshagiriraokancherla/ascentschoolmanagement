@@ -1,0 +1,181 @@
+/* Public admission enquiry form (Phase 160) — matches the "Admission enquiry redesign" canvas.
+   Colours come from CSS variables set per school on .enq (brand / accent from the control DB). */
+
+.enq {
+  --ink: #1B2433;
+  --ink-2: #3A4456;
+  --muted: #5B6577;
+  --line: #D3DAE5;
+  --card-line: #E3E8F0;
+  --ground: #F4F6FA;
+  --danger: #B42318;
+  --warn: #8A5300;
+  min-height: 100vh;
+  background: var(--ground);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ink);
+  padding-bottom: 48px;
+  text-align: left;
+}
+.enq *, .enq *::before, .enq *::after { box-sizing: border-box; }
+.enq a { color: var(--brand); }
+.enq a:hover { color: var(--brand-dark); }
+
+/* ── Header band ── */
+.enq-hero { background: var(--brand); color: var(--on-brand); padding: 40px 24px 96px; }
+.enq-hero-in { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+.enq-brandrow { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.enq-logo { width: 56px; height: 56px; border-radius: 14px; background: #FFFFFF; color: var(--brand);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; overflow: hidden; flex: none; }
+.enq-logo img { max-width: 48px; max-height: 48px; object-fit: contain; }
+.enq-school { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; }
+.enq-school-name { font-size: 20px; font-weight: 700; }
+.enq-school-addr { font-size: 14px; color: var(--on-brand-muted); }
+.enq-pills { display: flex; gap: 10px; flex-wrap: wrap; }
+.enq-hero a.enq-pill { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--on-brand-line); color: var(--on-brand); text-decoration: none; font-size: 14px; }
+.enq-hero a.enq-pill:hover { background: rgba(255,255,255,0.08); color: var(--on-brand); }
+.enq-intro { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.enq-badge { display: inline-flex; align-self: flex-start; padding: 6px 12px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
+.enq-intro h1 { margin: 0; font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: -0.5px; color: var(--on-brand); }
+.enq-intro p { margin: 0; font-size: 17px; line-height: 1.6; color: var(--on-brand-muted); }
+.enq-trust { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; color: var(--on-brand-muted); }
+.enq-trust span { display: flex; align-items: center; gap: 8px; }
+
+/* ── Main column ── */
+.enq-main { max-width: 880px; margin: -64px auto 0; padding: 0 16px; display: flex; flex-direction: column; gap: 24px; }
+.enq-steps { background: #FFFFFF; border: 1px solid var(--card-line); border-radius: 16px; padding: 18px 20px;
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  position: sticky; top: 8px; z-index: 5; box-shadow: 0 4px 16px rgba(27,36,51,0.06); }
+.enq-step { display: flex; align-items: center; gap: 10px; flex: 1 1 150px; background: none; border: 0; padding: 0;
+  font: inherit; text-align: left; cursor: pointer; color: inherit; min-height: 44px; }
+.enq-dot { width: 32px; height: 32px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 700; flex: none; background: #EEF1F6; color: var(--ink-2); }
+.enq-step.active .enq-dot { background: var(--brand); color: var(--on-brand); }
+.enq-step.done .enq-dot { background: var(--brand-tint); color: var(--brand); }
+.enq-step-text { display: flex; flex-direction: column; }
+.enq-step-label { font-size: 14px; font-weight: 600; color: var(--ink); }
+.enq-step-hint { font-size: 12px; color: var(--muted); }
+.enq-note { margin: 0; font-size: 13px; color: var(--muted); }
+.enq-req { color: var(--danger); font-weight: 600; }
+
+/* ── Cards ── */
+.enq-card { background: #FFFFFF; border: 1px solid var(--card-line); border-radius: 16px; padding: 28px;
+  display: flex; flex-direction: column; gap: 22px; scroll-margin-top: 110px; }
+.enq-card-head { display: flex; align-items: center; gap: 14px; }
+.enq-card-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--brand-tint); color: var(--brand);
+  display: flex; align-items: center; justify-content: center; flex: none; }
+.enq-card-head h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
+.enq-card-head span { font-size: 14px; color: var(--muted); }
+.enq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.enq-grid.tight { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.enq-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.enq-field > label, .enq-legend { font-size: 14px; font-weight: 600; color: var(--ink); padding: 0; }
+.enq-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.enq-fieldset .enq-legend { margin-bottom: 10px; }
+.enq-legend .soft { font-weight: 400; color: var(--muted); }
+
+.enq-input, .enq-select, .enq-textarea {
+  width: 100%; height: 48px; border: 1px solid var(--line); border-radius: 10px; padding: 0 14px;
+  font: inherit; font-size: 15px; background: #FFFFFF; color: var(--ink);
+}
+.enq-textarea { height: auto; padding: 12px 14px; resize: vertical; }
+.enq-input::placeholder, .enq-textarea::placeholder { color: #7C8597; }
+.enq-input:focus, .enq-select:focus, .enq-textarea:focus, .enq-phone:focus-within {
+  outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+.enq-input[aria-invalid="true"], .enq-select[aria-invalid="true"], .enq-phone.invalid { border-color: var(--danger); }
+.enq-selectwrap { position: relative; }
+.enq-select { appearance: none; -webkit-appearance: none; padding-right: 40px; }
+.enq-selectwrap svg { position: absolute; right: 14px; top: 15px; pointer-events: none; }
+.enq-phone { display: flex; height: 48px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #FFFFFF; }
+.enq-phone span { display: flex; align-items: center; padding: 0 12px; background: var(--ground);
+  border-right: 1px solid var(--line); font-size: 15px; color: var(--ink-2); }
+.enq-phone input { flex: 1; min-width: 0; border: 0; padding: 0 14px; font: inherit; font-size: 15px; color: var(--ink); background: transparent; }
+.enq-phone input:focus { outline: none; }
+.enq-help { font-size: 13px; color: var(--muted); }
+.enq-err { font-size: 13px; color: var(--danger); font-weight: 500; }
+.enq-hint { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warn); }
+
+/* Pills (radio/checkbox) */
+.enq-pillrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.enq-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: #FFFFFF; font-size: 14px; color: var(--ink); cursor: pointer; }
+.enq-choice.square { border-radius: 10px; padding: 0 14px; }
+.enq-choice.on { border: 1.5px solid var(--brand); background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+.enq-choice input { accent-color: var(--brand); margin: 0; }
+.enq-choice:focus-within { box-shadow: 0 0 0 3px var(--brand-ring); }
+
+/* Option cards */
+.enq-optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.enq-optcard { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: 12px;
+  border: 1px solid var(--line); background: #FFFFFF; cursor: pointer; }
+.enq-optcard.on { border: 1.5px solid var(--brand); background: var(--brand-tint2); }
+.enq-optcard input { accent-color: var(--brand); margin: 3px 0 0; }
+.enq-optcard:focus-within { box-shadow: 0 0 0 3px var(--brand-ring); }
+.enq-optcard b { display: block; font-weight: 600; font-size: 15px; }
+.enq-optcard small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+.enq-sub { border-top: 1px dashed var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 16px; }
+.enq-sub-title { font-size: 15px; font-weight: 600; }
+.enq-sub-title .soft { font-weight: 400; color: var(--muted); font-size: 14px; }
+.enq-panel { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 12px;
+  background: var(--brand-tint2); border: 1px solid var(--brand-ring); }
+.enq-sibling { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;
+  padding: 16px; border-radius: 12px; border: 1px solid var(--card-line); }
+.enq-linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: var(--brand);
+  cursor: pointer; text-decoration: underline; align-self: flex-start; min-height: 32px; }
+
+/* Consent + submit */
+.enq-consent { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.6; color: var(--ink-2); cursor: pointer; }
+.enq-consent input { accent-color: var(--brand); width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.enq-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px;
+  border: 0; border-radius: 12px; background: var(--brand); color: var(--on-brand); font: inherit; font-size: 17px;
+  font-weight: 700; cursor: pointer; }
+.enq-submit:hover { background: var(--brand-dark); }
+.enq-submit:disabled { opacity: 0.7; cursor: progress; }
+.enq-submit:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); }
+.enq-private { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--muted); text-align: center; }
+.enq-alert { padding: 12px 14px; border-radius: 10px; background: #FEF3F2; border: 1px solid #FECDCA; color: #912018; font-size: 14px; }
+.enq-footer { text-align: center; font-size: 13px; color: var(--muted); padding: 8px 0; }
+.enq-honey { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+/* Success / status */
+.enq-done { align-items: center; text-align: center; }
+.enq-done-icon { width: 64px; height: 64px; border-radius: 999px; background: var(--brand-tint); color: var(--brand);
+  display: flex; align-items: center; justify-content: center; }
+.enq-done h2 { margin: 0; font-size: 26px; font-weight: 700; }
+.enq-enqno { font-size: 28px; font-weight: 700; color: var(--brand); letter-spacing: 0.5px; }
+.enq-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 24px;
+  text-align: left; width: 100%; max-width: 560px; padding: 16px; border-radius: 12px; background: var(--ground); font-size: 14px; }
+.enq-summary dt { color: var(--muted); font-size: 12px; }
+.enq-summary dd { margin: 0 0 4px; font-weight: 600; }
+.enq-secondary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px;
+  border: 1px solid var(--line); background: #FFFFFF; font: inherit; font-size: 15px; color: var(--ink); cursor: pointer; }
+.enq-branch { width: 100%; min-height: 52px; border-radius: 12px; border: 1px solid var(--line); background: #FFFFFF;
+  font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.enq-branch:hover { border-color: var(--brand); color: var(--brand); }
+
+/* Dialog */
+.enq-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center;
+  justify-content: center; padding: 16px; z-index: 50; }
+.enq-dialog { background: #FFFFFF; border-radius: 16px; max-width: 520px; width: 100%; padding: 24px;
+  display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+.enq-dialog h3 { margin: 0; font-size: 18px; color: var(--ink); }
+.enq-dialog ul { margin: 0; padding-left: 20px; }
+
+@media (max-width: 600px) {
+  .enq-hero { padding: 28px 16px 88px; }
+  .enq-intro h1 { font-size: 30px; }
+  .enq-card { padding: 20px; }
+  .enq-steps { padding: 12px; gap: 6px; }
+  .enq-step { flex: 1 1 45%; }
+  .enq-step-hint { display: none; }
+}
+
+@media print {
+  .no-print, .enq-steps, .enq-hero .enq-pills, .enq-trust { display: none !important; }
+  .enq { background: #FFFFFF; }
+  .enq-hero { padding: 16px; }
+  .enq-main { margin-top: 0; }
+}

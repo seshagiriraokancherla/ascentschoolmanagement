@@ -15,6 +15,8 @@
     "dev:stannsbng": "vite --mode stannsbng",
     "dev:stmaryym": "vite --mode stmaryym",
     "dev:sfspamidi": "vite --mode sfspamidi",
+    "dev:kotaksalesian": "vite --mode kotaksalesian",
+    "dev:stjosephem": "vite --mode stjosephem",
     "build:demo": "vite build --mode demo",
     "build:stannsasf": "vite build --mode stannsasf",
     "build:holyspiritjm": "vite build --mode holyspiritjm",
@@ -23,7 +25,9 @@
     "build:stmaryym": "vite build --mode stmaryym",
     "build:sfsgwk": "vite build --mode sfsgwk",
     "build:sfspamidi": "vite build --mode sfspamidi",
-    "build:all": "npm run build:demo && npm run build:stannsasf && npm run build:holyspiritjm && npm run build:stannsbng &&  npm run build:stmaryym && npm run build:sfsgwk && npm run buuild:sfspamidi"
+    "build:kotaksalesian": "vite build --mode kotaksalesian",
+    "build:stjosephem": "vite build --mode stjosephem",
+    "build:all": "npm run build:demo && npm run build:stannsasf && npm run build:holyspiritjm && npm run build:stannsbng &&  npm run build:stmaryym && npm run build:sfsgwk && npm run build:sfspamidi && npm run build:kotaksalesian && npm run build:stjosephem"
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.0",

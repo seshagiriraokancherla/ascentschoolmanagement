@@ -79,7 +79,10 @@ async function request(method, path, body, retry = false) {
 
   const options = { method, credentials: 'include', headers }
 
-  if (body !== undefined && body !== null) {
+  if (body instanceof FormData) {
+    // File upload: let the browser set multipart Content-Type with its boundary.
+    options.body = body
+  } else if (body !== undefined && body !== null) {
     headers['Content-Type'] = 'application/json'
     options.body            = JSON.stringify(body)
   }

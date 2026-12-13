@@ -3,6 +3,7 @@ using AscentSchools.Data.ConnectionFactory;
 using AscentSchools.Data.Repositories.School;
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Web;
@@ -68,9 +69,50 @@ namespace AscentSchools.API.Controllers.School
             if (request == null || string.IsNullOrWhiteSpace(request.StudentName))
                 return BadRequest("Student name is required.");
 
+            // A new student can only be registered into a year that is open for admissions
+            // (Active + New Admissions enabled). Promotion, bulk import and the sync tool are
+            // not new admissions and are not checked.
+            if (request.AcademicYearId.HasValue && request.AcademicYearId.Value > 0)
+            {
+                var blocked = new MasterDataRepository(new TenantConnectionFactory())
+                    .GetAdmissionBlockReason(Tenant.TenantDbName, Tenant.SchoolId, request.AcademicYearId.Value);
+                if (blocked != null) return BadRequest(blocked);
+            }
+
+            // Mandatory registration fields (web form). The VB6 API-key integration (UserId 0)
+            // predates these rules and is not checked, so legacy pushes keep working.
+            if (Tenant.UserId != 0)
+            {
+                var missing = MissingRegistrationField(request);
+                if (missing != null) return BadRequest(missing);
+            }
+
             var studentId = _repo.Create(Tenant.TenantDbName, Tenant.SchoolId, request, Tenant.FullName);
             var student   = _repo.GetById(Tenant.TenantDbName, Tenant.SchoolId, studentId);
             return Created(student, "Student registered.");
+        }
+
+        /// <summary>
+        /// New registrations need admission no, academic year, class, section (when the class
+        /// has sections), admission date, date of joining and joining class. Returns the first
+        /// missing field's message, or null.
+        /// </summary>
+        private string MissingRegistrationField(SaveStudentRequest r)
+        {
+            if (string.IsNullOrWhiteSpace(r.AdmissionNo))   return "Admission number is required.";
+            if (!r.AcademicYearId.HasValue || r.AcademicYearId.Value <= 0) return "Academic year is required.";
+            if (!r.ClassId.HasValue || r.ClassId.Value <= 0) return "Class is required.";
+            if (!r.SectionId.HasValue || r.SectionId.Value <= 0)
+            {
+                var sections = new MasterDataRepository(new TenantConnectionFactory())
+                    .GetSections(Tenant.TenantDbName, Tenant.SchoolId, r.ClassId.Value);
+                if (sections.Any(s => s.Status == null || s.Status == "Active" || s.Status == "Y"))
+                    return "Section is required.";
+            }
+            if (!r.AdmissionDate.HasValue)                   return "Admission date is required.";
+            if (!r.DateOfJoining.HasValue)                   return "Date of joining is required.";
+            if (string.IsNullOrWhiteSpace(r.JoiningClass))   return "Joining class is required.";
+            return null;
         }
 
         // PUT school/students/{id}

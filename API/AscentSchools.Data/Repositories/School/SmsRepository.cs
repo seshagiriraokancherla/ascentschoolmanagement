@@ -71,7 +71,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND  s.father_mobile  <> ''
                         AND  s.academic_year_id = (SELECT TOP 1 academic_year_id FROM academic_years
                                                     WHERE school_id = @schoolId AND status = 'Active'
-                                                    ORDER BY academic_year_id DESC)
+                                                    ORDER BY is_current DESC, academic_year_id DESC)
                       ORDER BY sec.section_name, s.student_name",
                     new { schoolId, classId, sectionId });
         }

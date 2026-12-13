@@ -64,6 +64,8 @@ namespace AscentSchools.API.Controllers.School
                 return BadRequest("classId, examTypeId and academicYearId are required.");
             if (request.Entries == null || !request.Entries.Any())
                 return BadRequest("No mark entries provided.");
+            var invalid = MarksRepository.ValidateEntries(request);
+            if (invalid != null) return BadRequest(invalid);
 
             _repo.SaveMarks(Tenant.TenantDbName, Tenant.SchoolId, Tenant.FullName, request);
             return Ok(true, "Marks saved.");

@@ -47,10 +47,13 @@ import StaffAdvancesPage           from './pages/staff/StaffAdvancesPage'
 import StaffSalariesPage           from './pages/staff/StaffSalariesPage'
 import BloodGroupSearchPage        from './pages/students/BloodGroupSearchPage'
 import Student360Page              from './pages/students/Student360Page'
+import EnquiriesPage               from './pages/students/EnquiriesPage'
+import PublicEnquiryPage           from './pages/enquiry/PublicEnquiryPage'
 import SMSPage                    from './pages/sms/SMSPage'
 import FeeConcessionPage          from './pages/fee/FeeConcessionPage'
 import SchoolSettingsPage         from './pages/settings/SchoolSettingsPage'
 import SmsGatewayPage             from './pages/settings/SmsGatewayPage'
+import WakeupCallPage             from './pages/settings/WakeupCallPage'
 import MessageReportsPage         from './pages/settings/MessageReportsPage'
 import ConversationsPage          from './pages/messages/ConversationsPage'
 import SupportTicketsPage         from './pages/support/SupportTicketsPage'
@@ -160,6 +163,8 @@ function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            {/* Public admission enquiry form — no login (linked from the school's website) */}
+            <Route path="/enquiry" element={<PublicEnquiryPage />} />
 
             <Route
               path="/"
@@ -172,6 +177,7 @@ function App() {
               <Route path="students/promote"         element={<Protected path="/students/promote"><PromoteStudentsPage /></Protected>} />
               <Route path="students/blood-group"     element={<Protected path="/students/blood-group"><BloodGroupSearchPage /></Protected>} />
               <Route path="students/360"             element={<Protected path="/students/360"><Student360Page /></Protected>} />
+              <Route path="students/enquiries"       element={<Protected path="/students/enquiries"><EnquiriesPage /></Protected>} />
               <Route path="students/:id"          element={<Protected path="/students/:id"><StudentFormPage /></Protected>} />
               <Route path="fees/structure"             element={<Protected path="/fees/structure"><FeeStructurePage /></Protected>} />
               <Route path="fees/structure/import"      element={<Protected path="/fees/structure/import"><FeeStructureImportPage /></Protected>} />
@@ -222,6 +228,7 @@ function App() {
               <Route path="settings/users"           element={<Protected path="/settings/users"><UsersPage /></Protected>} />
               <Route path="settings/payment-gateway" element={<Protected path="/settings/payment-gateway"><GatewaySettingsPage /></Protected>} />
               <Route path="settings/sms-gateway"     element={<Protected path="/settings/sms-gateway"><SmsGatewayPage /></Protected>} />
+              <Route path="settings/wakeup-call"    element={<Protected path="/settings/wakeup-call"><WakeupCallPage /></Protected>} />
               <Route path="settings/message-reports" element={<Protected path="/settings/message-reports"><MessageReportsPage /></Protected>} />
               <Route path="settings/r2-storage"      element={<Protected path="/settings/r2-storage"><R2StoragePage /></Protected>} />
             </Route>

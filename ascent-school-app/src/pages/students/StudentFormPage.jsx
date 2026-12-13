@@ -30,11 +30,21 @@ function toDate(val) {
   return d.isValid() ? d : null
 }
 
+// Which tab each mandatory field lives on (Save jumps there when it's missing).
+const FIELD_TAB = {
+  studentName: '1', admissionNo: '1',
+  academicYearId: '2', classId: '2', sectionId: '2',
+  dateOfJoining: '2', admissionDate: '2', joiningClass: '2',
+}
+
 export default function StudentFormPage() {
   const { id }   = useParams()
   const navigate = useNavigate()
   const { message } = AntApp.useApp()
   const isEdit   = Boolean(id)
+  // Mandatory only when registering a new student — existing/migrated records often lack these.
+  const req = (msg) => (isEdit ? [] : [{ required: true, message: msg }])
+  const [activeTab, setActiveTab] = useState('1')
 
   const [form]          = Form.useForm()
   const [saving,        setSaving]        = useState(false)
@@ -55,6 +65,7 @@ export default function StudentFormPage() {
   const [buses,          setBuses]          = useState([])
   const [hostels,        setHostels]        = useState([])
   const [subjects,       setSubjects]       = useState([])   // 1st/2nd/3rd language dropdowns
+  const [lookups,        setLookups]        = useState([])   // nationality / religion / caste code dropdowns
 
   // Load lookups
   useEffect(() => {
@@ -68,7 +79,10 @@ export default function StudentFormPage() {
       setClasses(cl.data?.data || [])
       setFeeCategories(fc.data?.data || [])
       if (!isEdit) {
-        const current = years.find(y => y.isCurrent)
+        // New student: default to the current year when it's open for admissions, else the
+        // first open year (e.g. only next year is open between November and May).
+        const open    = years.filter(y => y.admissionsOpen)
+        const current = open.find(y => y.isCurrent) || open[0]
         if (current) form.setFieldValue('academicYearId', current.academicYearId)
       }
     }).catch(() => {})
@@ -78,7 +92,20 @@ export default function StudentFormPage() {
     api.get('/school/transport/buses').then((r) => setBuses(r.data?.data || [])).catch(() => {})
     api.get('/school/hostel').then((r) => setHostels(r.data?.data || [])).catch(() => {})
     api.get('/school/master/subjects').then((r) => setSubjects(r.data?.data || [])).catch(() => {})
+    api.get('/school/student-lookups').then((r) => setLookups(r.data?.data?.items || [])).catch(() => {})
   }, [])
+
+  // Nationality / Religion / Caste Code dropdowns come from Master Data → Student Lookups
+  // (school-editable). The columns are still text; a saved value that isn't in the list
+  // (old spelling, deactivated value) is kept as an extra option so Edit → Save never blanks it.
+  const lookupOptions = (category, current) => {
+    const values = lookups
+      .filter((l) => l.category === category && l.status !== 'Inactive')
+      .map((l) => l.value)
+    const cur = current == null ? '' : String(current)
+    if (cur && !values.includes(cur)) values.push(cur)
+    return values.map((v) => ({ value: v, label: v }))
+  }
 
   // Language dropdowns list the school's subjects by NAME (the columns are text, so
   // nothing about how they're stored changes). Subjects repeat per academic year —
@@ -102,7 +129,7 @@ export default function StudentFormPage() {
   // Load student if editing
   useEffect(() => {
     if (!isEdit) {
-      form.setFieldsValue({ status: 'Active', joinType: 'New' })
+      form.setFieldsValue({ status: 'Active', joinType: 'New', admissionDate: dayjs(), dateOfJoining: dayjs() })
       return
     }
     setLoading(true)
@@ -191,7 +218,19 @@ export default function StudentFormPage() {
   }, [id])
 
   const handleSave = async () => {
-    const values = await form.validateFields()
+    let values
+    try {
+      values = await form.validateFields()
+    } catch (err) {
+      // Fields sit on different tabs — jump to the tab holding the first missing field.
+      const first = err?.errorFields?.[0]
+      if (first) {
+        const name = Array.isArray(first.name) ? first.name[0] : first.name
+        setActiveTab(FIELD_TAB[name] || '1')
+        message.error(first.errors?.[0] || 'Please fill the required fields.')
+      }
+      return
+    }
     setSaving(true)
     try {
       const body = {
@@ -314,11 +353,23 @@ export default function StudentFormPage() {
 
   function onClassChange(val) {
     form.setFieldsValue({ sectionId: null })
+    // New student: joining class defaults to the class being registered into.
+    if (!isEdit) {
+      const cls = classes.find((c) => c.classId === val)
+      form.setFieldsValue({ joiningClass: cls?.className })
+    }
     loadSections(val)
   }
 
-  const yearOptions     = academicYears.map((y) => ({ value: y.academicYearId, label: y.academicYear }))
+  // A new student can only be registered into a year that is open for admissions.
+  const admissionYears  = isEdit ? academicYears : academicYears.filter((y) => y.admissionsOpen)
+  const yearOptions     = admissionYears.map((y) => ({ value: y.academicYearId, label: y.academicYear }))
   const classOptions    = classes.map((c)        => ({ value: c.classId,        label: c.className }))
+  // Joining class is stored as text (class name); keep a saved value that isn't a current class.
+  const joiningClassNames = [...new Set(classes.map((c) => c.className).filter(Boolean))]
+  const savedJoining      = student?.joiningClass
+  const joiningClassOptions = (savedJoining && !joiningClassNames.includes(savedJoining)
+    ? [...joiningClassNames, savedJoining] : joiningClassNames).map((n) => ({ value: n, label: n }))
   const sectionOptions  = sections.map((s)       => ({ value: s.sectionId,      label: s.sectionName }))
   const catOptions      = feeCategories.map((c)  => ({ value: c.feeCategoryId,  label: c.categoryName }))
   // Active only (status Active / legacy 'Y' / null — same convention as languageOptions
@@ -352,7 +403,7 @@ export default function StudentFormPage() {
       <Col xs={24} md={20}>
         <Row gutter={16}>
           <Col xs={24} md={8}>
-            <Form.Item name="studentName" label="Student Name" rules={[{ required: true }]}>
+            <Form.Item name="studentName" label="Student Name" rules={[{ required: true, message: 'Student name is required.' }]}>
               <Input />
             </Form.Item>
           </Col>
@@ -362,7 +413,7 @@ export default function StudentFormPage() {
             </Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="admissionNo" label="Admission No">
+            <Form.Item name="admissionNo" label="Admission No" rules={req('Admission number is required.')}>
               <Input />
             </Form.Item>
           </Col>
@@ -399,17 +450,23 @@ export default function StudentFormPage() {
   const tabAcademic = (
     <Row gutter={16}>
       <Col xs={24} md={8}>
-        <Form.Item name="academicYearId" label="Academic Year">
+        <Form.Item
+          name="academicYearId" label="Academic Year"
+          rules={isEdit ? [] : [{ required: true, message: 'Select the academic year the student joins.' }]}
+          extra={!isEdit && academicYears.length > 0 && yearOptions.length === 0
+            ? 'No academic year is open for new admissions. Enable "New Admissions" in Master Data → Academic Years.'
+            : (!isEdit ? 'Only years open for new admissions are listed.' : undefined)}
+        >
           <Select options={yearOptions} allowClear placeholder="Select year" />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
-        <Form.Item name="classId" label="Class">
+        <Form.Item name="classId" label="Class" rules={req('Class is required.')}>
           <Select options={classOptions} allowClear placeholder="Select class" onChange={onClassChange} />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
-        <Form.Item name="sectionId" label="Section">
+        <Form.Item name="sectionId" label="Section" rules={sectionOptions.length > 0 ? req('Section is required.') : []}>
           <Select
             options={sectionOptions}
             allowClear
@@ -434,18 +491,18 @@ export default function StudentFormPage() {
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
-        <Form.Item name="dateOfJoining" label="Date of Joining">
+        <Form.Item name="dateOfJoining" label="Date of Joining" rules={req('Date of joining is required.')}>
           <DatePicker style={{ width: '100%' }} format="DD-MM-YYYY" />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
-        <Form.Item name="admissionDate" label="Admission Date">
+        <Form.Item name="admissionDate" label="Admission Date" rules={req('Admission date is required.')}>
           <DatePicker style={{ width: '100%' }} format="DD-MM-YYYY" />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
-        <Form.Item name="joiningClass" label="Joining Class">
-          <Input placeholder="Class at first admission" />
+        <Form.Item name="joiningClass" label="Joining Class" rules={req('Joining class is required.')}>
+          <Select options={joiningClassOptions} showSearch allowClear placeholder="Class at first admission" />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
@@ -575,17 +632,20 @@ export default function StudentFormPage() {
       </Col>
       <Col xs={24} md={8}>
         <Form.Item name="casteCode" label="Caste Code">
-          <Input />
+          <Select allowClear showSearch placeholder="Select caste code"
+            options={lookupOptions('CasteCode', student?.casteCode)} />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
         <Form.Item name="religion" label="Religion">
-          <Input />
+          <Select allowClear showSearch placeholder="Select religion"
+            options={lookupOptions('Religion', student?.religion)} />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
         <Form.Item name="nationality" label="Nationality">
-          <Input />
+          <Select allowClear showSearch placeholder="Select nationality"
+            options={lookupOptions('Nationality', student?.nationality)} />
         </Form.Item>
       </Col>
       <Col xs={24} md={8}>
@@ -788,7 +848,7 @@ export default function StudentFormPage() {
 
       <Card loading={loading}>
         <Form form={form} layout="vertical">
-          <Tabs items={tabItems} />
+          <Tabs items={tabItems} activeKey={activeTab} onChange={setActiveTab} />
         </Form>
 
         <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

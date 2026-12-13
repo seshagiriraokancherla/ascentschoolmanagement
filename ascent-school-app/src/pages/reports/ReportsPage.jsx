@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Layout, Menu, Typography, Card } from 'antd'
-import { BarChartOutlined, TeamOutlined, FieldNumberOutlined, StopOutlined, TableOutlined, CarOutlined, FileDoneOutlined, CalendarOutlined, ScheduleOutlined, BookOutlined, ReadOutlined, BankOutlined, AlertOutlined, PauseCircleOutlined, MobileOutlined } from '@ant-design/icons'
+import { BarChartOutlined, TeamOutlined, FieldNumberOutlined, StopOutlined, TableOutlined, CarOutlined, FileDoneOutlined, CalendarOutlined, ScheduleOutlined, BookOutlined, ReadOutlined, BankOutlined, AlertOutlined, PauseCircleOutlined, MobileOutlined, DollarOutlined, ApartmentOutlined } from '@ant-design/icons'
 import ClassStudentsReport          from './ClassStudentsReport'
 import TotalStrengthReport          from './TotalStrengthReport'
 import AbsentsReport                from './AbsentsReport'
@@ -16,6 +16,8 @@ import StaffSalaryStatementReport   from './StaffSalaryStatementReport'
 import RegularAbsenteesReport       from './RegularAbsenteesReport'
 import DetainedStudentsReport       from './DetainedStudentsReport'
 import MobileAppAdoptionReport      from './MobileAppAdoptionReport'
+import FeeOutstandingReport         from './FeeOutstandingReport'
+import RouteTransfersReport         from './RouteTransfersReport'
 
 const { Sider, Content } = Layout
 const { Text } = Typography
@@ -125,6 +127,20 @@ const REPORTS = [
     icon:        <MobileOutlined />,
     component:   <MobileAppAdoptionReport />,
     description: 'Which students have a parent registered on the mobile app, and which don’t',
+  },
+  {
+    key:         'fee-outstanding',
+    label:       'Fee Outstanding',
+    icon:        <DollarOutlined />,
+    component:   <FeeOutstandingReport />,
+    description: 'Fee dues per student for the selected year — totals or term-wise, with class subtotals',
+  },
+  {
+    key:         'route-transfers',
+    label:       'Split Settlement Transfers',
+    icon:        <ApartmentOutlined />,
+    component:   <RouteTransfersReport />,
+    description: 'Online payments split by Razorpay Route — amount sent to each linked bank account and kept in the main account',
   },
   // Add more reports here
 ]

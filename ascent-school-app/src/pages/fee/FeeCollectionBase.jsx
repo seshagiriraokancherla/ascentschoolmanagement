@@ -5,12 +5,13 @@ import {
   Tabs, Checkbox, Alert, Badge, Tooltip,
 } from 'antd'
 import {
-  SearchOutlined, UserOutlined, DollarOutlined, WifiOutlined,
+  SearchOutlined, UserOutlined, DollarOutlined, WifiOutlined, CheckCircleFilled,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { apiError } from '../../api/axiosInstance'
 import { useBrandingStore } from '../../store/brandingStore'
 import { openGatewayCheckout } from '../../api/gatewayCheckout'
+import { ReceiptPrintArea } from './ReceiptsPage'
 
 const { Text, Title } = Typography
 
@@ -43,6 +44,7 @@ export default function FeeCollectionBase({ title, feeTypeCategory, joinTypeFilt
   const [selectedTermKeys, setSelectedTermKeys] = useState([])
   const [payAmounts,       setPayAmounts]       = useState({})   // lineKey -> amount being paid now
   const [collecting,       setCollecting]       = useState(false)
+  const [printReceipt,     setPrintReceipt]     = useState(null)   // receipt rendered in the hidden print area
 
   const selectedMode = paymentModes.find((m) => m.paymentModeId === paymentModeId)
   const isOnlineMode = selectedMode?.isOnline === true
@@ -320,10 +322,7 @@ export default function FeeCollectionBase({ title, feeTypeCategory, joinTypeFilt
       if (!isOnline) {
         const res = await api.post('/school/fees/collect', payload)
         const receipt = res.data?.data
-        modal.success({
-          title:   `Receipt ${receipt.receiptNo} generated`,
-          content: `Total collected: ₹${receipt.totalAmount.toFixed(2)}`,
-        })
+        showReceiptDone(receipt, `Total collected: ₹${receipt.totalAmount.toFixed(2)}`)
         await reloadSummary()
         resetPaymentForm()
         return
@@ -340,10 +339,7 @@ export default function FeeCollectionBase({ title, feeTypeCategory, joinTypeFilt
         payerName:   summary.studentName,
         themeColor:  branding.primaryColor,
       })
-      modal.success({
-        title:   `Receipt ${receipt.receiptNo} generated`,
-        content: `Online payment of ₹${receipt.totalAmount.toFixed(2)} confirmed.`,
-      })
+      showReceiptDone(receipt, `Online payment of ₹${receipt.totalAmount.toFixed(2)} confirmed.`)
       await reloadSummary()
       resetPaymentForm()
     } catch (err) {
@@ -361,6 +357,36 @@ export default function FeeCollectionBase({ title, feeTypeCategory, joinTypeFilt
     } finally {
       setCollecting(false)
     }
+  }
+
+  // Success popup with an optional "Print Receipt" button (browser print dialog,
+  // same receipt layout as Fees → Receipts).
+  const showReceiptDone = (receipt, content) => {
+    modal.confirm({
+      icon:       <CheckCircleFilled style={{ color: '#52c41a' }} />,
+      title:      `Receipt ${receipt.receiptNo} generated`,
+      content,
+      okText:     'Print Receipt',
+      cancelText: 'Close',
+      onOk:       () => printReceiptNow(receipt),
+    })
+  }
+
+  const printReceiptNow = async (receipt) => {
+    let rec = receipt
+    // Collect + verify return the full receipt; fetch it only if the line items are missing.
+    if (!rec?.items) {
+      try {
+        const res = await api.get(`/school/fees/receipts/${receipt.receiptId}`)
+        rec = res.data?.data
+      } catch (e) {
+        message.error(apiError(e, 'Failed to load receipt for printing.'))
+        return
+      }
+    }
+    setPrintReceipt(rec)
+    // Let React paint the print area (and the popup close) before invoking print.
+    setTimeout(() => window.print(), 250)
   }
 
   const handleCollect = () => {
@@ -742,6 +768,18 @@ export default function FeeCollectionBase({ title, feeTypeCategory, joinTypeFilt
           )}
         </>
       )}
+
+      {/* Hidden print area — visible only when printing */}
+      <ReceiptPrintArea receipt={printReceipt} branding={branding} />
+      <style>{`
+        .receipt-print-area { display: none; }
+        @media print {
+          body * { visibility: hidden; }
+          .receipt-print-area { display: block; }
+          .receipt-print-area, .receipt-print-area * { visibility: visible; }
+          .receipt-print-area { position: absolute; left: 0; top: 0; width: 100%; }
+        }
+      `}</style>
     </div>
   )
 }

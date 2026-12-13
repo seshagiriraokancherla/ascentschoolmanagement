@@ -4,11 +4,10 @@ import { FilePdfOutlined, FileExcelOutlined } from '@ant-design/icons'
 import { useBrandingStore } from '../../store/brandingStore'
 import { exportPdf, exportCsv } from './reportUtils'
 import api, { apiError } from '../../api/axiosInstance'
-import dayjs from 'dayjs'
 
 const { Text } = Typography
 
-const STATUS_COLOR = { P: '#52c41a', A: '#ff4d4f', L: '#fa8c16', H: '#1677ff' }
+const STATUS_COLOR = { P: '#52c41a', A: '#ff4d4f', L: '#fa8c16', HD: '#1677ff', H: '#8c8c8c' }
 
 export default function AttendanceSheetReport() {
   const { message } = AntApp.useApp()
@@ -69,7 +68,7 @@ export default function AttendanceSheetReport() {
     ...days.map(d => ({
       title: d,
       key:   `d${d}`,
-      width: 28,
+      width: 30,
       align: 'center',
       render: (_, row) => {
         const v = row.days?.[d] || ''
@@ -79,7 +78,7 @@ export default function AttendanceSheetReport() {
     { title: 'P', dataIndex: 'present', width: 36, align: 'center', render: v => <Text style={{ color: STATUS_COLOR.P }}>{v}</Text> },
     { title: 'A', dataIndex: 'absent',  width: 36, align: 'center', render: v => <Text style={{ color: STATUS_COLOR.A }}>{v}</Text> },
     { title: 'L', dataIndex: 'late',    width: 36, align: 'center', render: v => <Text style={{ color: STATUS_COLOR.L }}>{v}</Text> },
-    { title: 'HD', dataIndex: 'halfDay', width: 40, align: 'center', render: v => <Text style={{ color: STATUS_COLOR.H }}>{v}</Text> },
+    { title: 'HD', dataIndex: 'halfDay', width: 40, align: 'center', render: v => <Text style={{ color: STATUS_COLOR.HD }}>{v}</Text> },
   ] : []
 
   // ── Export helpers ─────────────────────────────────────────────────────────
@@ -185,7 +184,8 @@ export default function AttendanceSheetReport() {
               <Text style={{ color: STATUS_COLOR.P, fontSize: 12 }}>P = Present</Text>
               <Text style={{ color: STATUS_COLOR.A, fontSize: 12, marginLeft: 8 }}>A = Absent</Text>
               <Text style={{ color: STATUS_COLOR.L, fontSize: 12, marginLeft: 8 }}>L = Late</Text>
-              <Text style={{ color: STATUS_COLOR.H, fontSize: 12, marginLeft: 8 }}>H = Half Day</Text>
+              <Text style={{ color: STATUS_COLOR.HD, fontSize: 12, marginLeft: 8 }}>HD = Half Day</Text>
+              <Text style={{ color: STATUS_COLOR.H, fontSize: 12, marginLeft: 8 }}>H = Holiday</Text>
             </span>
             <Text type="secondary" style={{ float: 'right', fontSize: 12 }}>
               {sheet.rows?.length || 0} students

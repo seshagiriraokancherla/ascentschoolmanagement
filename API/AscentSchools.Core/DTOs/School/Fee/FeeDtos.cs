@@ -161,6 +161,7 @@ namespace AscentSchools.Core.DTOs.School.Fee
         public string   StudentName      { get; set; }
         public string   AdmissionNo      { get; set; }
         public string   ClassName        { get; set; }
+        public string   SectionName      { get; set; }  // the student's section in the receipt's year
         public string   FatherName       { get; set; }
         public string   AcademicYear     { get; set; }
         public DateTime PaymentDate      { get; set; }

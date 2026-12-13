@@ -10,6 +10,7 @@ import SubjectsTab       from './SubjectsTab'
 import PaymentModesTab   from './PaymentModesTab'
 import FeePeriodsTab     from './FeePeriodsTab'
 import ClassTeachersTab  from './ClassTeachersTab'
+import StudentLookupsTab from './StudentLookupsTab'
 
 const items = [
   { key: 'academic-years',  label: 'Academic Years',  children: <AcademicYearsTab /> },
@@ -23,6 +24,7 @@ const items = [
   { key: 'fee-periods',     label: 'Fee Periods',     children: <FeePeriodsTab /> },
   { key: 'subjects',        label: 'Subjects',        children: <SubjectsTab /> },
   { key: 'payment-modes',   label: 'Payment Modes',   children: <PaymentModesTab /> },
+  { key: 'student-lookups', label: 'Student Lookups', children: <StudentLookupsTab /> },
 ]
 
 export default function MasterDataPage() {

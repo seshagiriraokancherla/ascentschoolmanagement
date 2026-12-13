@@ -75,11 +75,15 @@ namespace AscentSchools.API.Controllers.Mobile
         [HttpGet, Route("marks")]
         public HttpResponseMessage GetMarks([FromUri] int academicYearId = 0)
         {
+            // Default: the year of the row the app is showing (current year, Option A).
+            if (academicYearId <= 0 && Mobile.AcademicYearId.HasValue)
+                academicYearId = Mobile.AcademicYearId.Value;
             if (academicYearId <= 0)
             {
                 using (var conn = new TenantConnectionFactory().GetTenantConnection(Mobile.DbName))
                     academicYearId = Dapper.SqlMapper.QueryFirstOrDefault<int>(conn,
-                        "SELECT TOP 1 academic_year_id FROM academic_years ORDER BY academic_year_id DESC");
+                        "SELECT TOP 1 academic_year_id FROM academic_years WHERE school_id = @schoolId AND status = 'Active' ORDER BY is_current DESC, academic_year_id DESC",
+                        new { schoolId = Mobile.SchoolId });
             }
             if (academicYearId <= 0)
                 return Request.CreateResponse(HttpStatusCode.OK, ApiResponse<object>.Ok(new object[0]));
@@ -92,11 +96,15 @@ namespace AscentSchools.API.Controllers.Mobile
         [HttpGet, Route("exam-timetable")]
         public HttpResponseMessage GetExamTimetable([FromUri] int academicYearId = 0)
         {
+            // Default: the year of the row the app is showing (current year, Option A).
+            if (academicYearId <= 0 && Mobile.AcademicYearId.HasValue)
+                academicYearId = Mobile.AcademicYearId.Value;
             if (academicYearId <= 0)
             {
                 using (var conn = new TenantConnectionFactory().GetTenantConnection(Mobile.DbName))
                     academicYearId = Dapper.SqlMapper.QueryFirstOrDefault<int>(conn,
-                        "SELECT TOP 1 academic_year_id FROM academic_years ORDER BY academic_year_id DESC");
+                        "SELECT TOP 1 academic_year_id FROM academic_years WHERE school_id = @schoolId AND status = 'Active' ORDER BY is_current DESC, academic_year_id DESC",
+                        new { schoolId = Mobile.SchoolId });
             }
 
             int? classId = null;
@@ -174,6 +182,35 @@ namespace AscentSchools.API.Controllers.Mobile
 
             var events = _calendar.GetEvents(Mobile.DbName, Mobile.SchoolId, month, year, null);
             return Request.CreateResponse(HttpStatusCode.OK, ApiResponse<object>.Ok(events));
+        }
+
+        // GET mobile/student/wakeup-call — the school's morning alarm (Phase 163).
+        // Enabled=false (and nothing else) when the school hasn't set it up, turned it off,
+        // has no sound, or the DB migration hasn't run — the app then cancels any alarm.
+        [HttpGet, Route("wakeup-call")]
+        public HttpResponseMessage GetWakeupCall()
+        {
+            var off = new AscentSchools.Core.DTOs.School.WakeupCall.MobileWakeupCallDto { Enabled = false };
+            var repo = new WakeupCallRepository(new TenantConnectionFactory());
+            if (!repo.TableExists(Mobile.DbName))
+                return Request.CreateResponse(HttpStatusCode.OK, ApiResponse<object>.Ok(off));
+
+            var s = repo.Get(Mobile.DbName, Mobile.SchoolId);
+            if (s == null || !s.IsEnabled || string.IsNullOrEmpty(s.SoundPath) || s.Days.Count == 0)
+                return Request.CreateResponse(HttpStatusCode.OK, ApiResponse<object>.Ok(off));
+
+            var today = TimeHelper.IstToday();
+            var dto = new AscentSchools.Core.DTOs.School.WakeupCall.MobileWakeupCallDto
+            {
+                Enabled      = true,
+                WakeTime     = s.WakeTime,
+                Days         = s.Days,
+                SoundUrl     = s.SoundPath,
+                SoundVersion = s.SoundVersion,
+                Holidays     = repo.GetHolidayDates(Mobile.DbName, Mobile.SchoolId, today, today.AddDays(90))
+                                   .Select(d => d.ToString("yyyy-MM-dd")).ToList()
+            };
+            return Request.CreateResponse(HttpStatusCode.OK, ApiResponse<object>.Ok(dto));
         }
 
         // ── Helpers ───────────────────────────────────────────────────────
@@ -267,12 +304,25 @@ namespace AscentSchools.API.Controllers.Mobile
                 { "group_id",  Mobile.GroupId.ToString() },
                 { "school_id", Mobile.SchoolId.ToString() },
             };
+            var collectItems = request.Items.Select(i => new CollectFeeItem
+            {
+                FeeTypeId        = i.FeeTypeId,
+                TermId           = i.TermId,
+                Amount           = i.Amount,
+                ConcessionAmount = i.ConcessionAmount
+            }).ToList();
+
+            // Razorpay Route split — null for every school without linked accounts.
+            var split = RouteSplitHelper.PlanForOrder(
+                _gwRepo, Mobile.DbName, Mobile.SchoolId, Mobile.StudentId, collectItems, creds);
+
             var gateway     = GatewayServiceFactory.Get(creds.GatewayName);
             var orderResult = gateway.CreateExternalOrder(creds, new GatewayOrderContext
             {
                 Amount     = total,
                 ReceiptRef = GatewayOrderRefs.NewReceiptRef("MOB", Mobile.SchoolId),
                 Notes      = notes,
+                Transfers  = RouteSplitHelper.OrderTransfers(split, Mobile.SchoolId, Mobile.StudentId),
             });
 
             if (!orderResult.Success)
@@ -286,13 +336,7 @@ namespace AscentSchools.API.Controllers.Mobile
                 PaymentModeId  = request.PaymentModeId,
                 PaymentDate    = DateTime.UtcNow,
                 Remarks        = $"Mobile payment by {Mobile.DisplayName}",
-                Items          = request.Items.Select(i => new CollectFeeItem
-                {
-                    FeeTypeId        = i.FeeTypeId,
-                    TermId           = i.TermId,
-                    Amount           = i.Amount,
-                    ConcessionAmount = i.ConcessionAmount
-                }).ToList()
+                Items          = collectItems
             });
 
             var gatewayOrderId = _gwRepo.CreateOrder(
@@ -300,6 +344,7 @@ namespace AscentSchools.API.Controllers.Mobile
                 creds.GatewayName, orderResult.ExternalOrderId,
                 total, Mobile.StudentId, request.AcademicYearId,
                 request.PaymentModeId, payloadJson, Mobile.DisplayName ?? "Mobile");
+            RouteSplitHelper.Record(_gwRepo, Mobile.DbName, Mobile.SchoolId, gatewayOrderId, split);
 
             var response = new MobileOrderResponse
             {

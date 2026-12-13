@@ -57,4 +57,42 @@ namespace AscentSchools.Core.DTOs.School.Attendance
         public int    HalfDayDays  { get; set; }
         public int    TotalMarked  { get; set; }
     }
+
+    // ── Monthly entry grid (Attendance → Monthly Entry) ───────────────────────
+    public class MonthAttendanceDto
+    {
+        public int    Month       { get; set; }
+        public int    Year        { get; set; }
+        public int    DaysInMonth { get; set; }
+        public string ClassName   { get; set; }
+        public string SectionName { get; set; }
+        public string Today       { get; set; }   // yyyy-MM-dd, IST — later days are not editable
+        public List<int> HolidayDays { get; set; } // days covered by a Holiday calendar event
+        public List<MonthAttendanceStudentDto> Students { get; set; }
+    }
+
+    public class MonthAttendanceStudentDto
+    {
+        public long   StudentId   { get; set; }
+        public string AdmissionNo { get; set; }
+        public string StudentName { get; set; }
+        // Key = day of month, Value = stored status (Present/Absent/Late/HalfDay/Holiday)
+        public Dictionary<int, string> Days { get; set; }
+    }
+
+    public class SaveMonthAttendanceRequest
+    {
+        public int ClassId   { get; set; }
+        public int SectionId { get; set; }
+        public int Month     { get; set; }
+        public int Year      { get; set; }
+        public List<MonthAttendanceEntryDto> Entries { get; set; }
+    }
+
+    public class MonthAttendanceEntryDto
+    {
+        public long   StudentId { get; set; }
+        public int    Day       { get; set; }
+        public string Status    { get; set; }
+    }
 }

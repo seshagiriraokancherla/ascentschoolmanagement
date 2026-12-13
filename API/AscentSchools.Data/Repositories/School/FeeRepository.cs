@@ -224,6 +224,12 @@ namespace AscentSchools.Data.Repositories.School
                 bool isHostel    = string.Equals(feeTypeCategory, "hostel",    StringComparison.OrdinalIgnoreCase);
                 var catWhere = (isTransport || isHostel) ? null : BuildCategoryFilter(feeTypeCategory);
                 var yearSummaries = new List<YearFeeSummaryDto>();
+                // "Current" = the school's operating year (marked Current, else latest Active), not
+                // simply this student's newest year — a next-year admission must not be tagged current.
+                var currentYearId = conn.QueryFirstOrDefault<int?>(
+                    @"SELECT TOP 1 academic_year_id FROM academic_years
+                      WHERE school_id = @schoolId AND status = 'Active'
+                      ORDER BY is_current DESC, academic_year_id DESC", new { schoolId });
                 bool first = true;
 
                 foreach (var row in rows)
@@ -338,7 +344,7 @@ namespace AscentSchools.Data.Repositories.School
                         ClassName        = row.ClassName,
                         FeeCategoryName  = displayCategory,
                         ClassGroupPrefix = row.ClassGroupPrefix,
-                        IsCurrent        = first,
+                        IsCurrent        = currentYearId.HasValue ? row.AcademicYearId == currentYearId.Value : first,
                         TotalStructure   = lineItems.Sum(li => li.StructureAmount),
                         TotalPaid        = lineItems.Sum(li => li.PaidAmount),
                         TotalOutstanding = lineItems.Sum(li => li.Outstanding),
@@ -503,7 +509,7 @@ namespace AscentSchools.Data.Repositories.School
             return items;
         }
 
-        private static string BuildCategoryFilter(string category)
+        internal static string BuildCategoryFilter(string category)
         {
             switch ((category ?? "").ToLower())
             {
@@ -709,6 +715,7 @@ namespace AscentSchools.Data.Repositories.School
                              s.student_name StudentName, s.admission_no AdmissionNo,
                              s.father_name FatherName,
                              c.class_name ClassName,
+                             sec.section_name SectionName,
                              ay.academic_year AcademicYear,
                              r.payment_date PaymentDate, r.total_amount TotalAmount,
                              pm.mode_name PaymentModeName,
@@ -720,6 +727,7 @@ namespace AscentSchools.Data.Repositories.School
                       FROM fee_receipts r
                       INNER JOIN students      s  ON s.student_id       = r.student_id
                       LEFT  JOIN classes       c  ON c.class_id         = s.class_id
+                      LEFT  JOIN sections      sec ON sec.section_id    = s.section_id
                       LEFT  JOIN academic_years ay ON ay.academic_year_id = r.academic_year_id
                       LEFT  JOIN payment_modes pm ON pm.payment_mode_id = r.payment_mode_id
                       WHERE r.receipt_id = @receiptId AND r.school_id = @schoolId",
@@ -773,7 +781,8 @@ namespace AscentSchools.Data.Repositories.School
         {
             using (var conn = _db.GetTenantConnection(tenantDbName))
             {
-                conn.Open();
+                // GetTenantConnection returns an already-open connection — opening it again throws.
+                if (conn.State != System.Data.ConnectionState.Open) conn.Open();
                 using (var tx = conn.BeginTransaction())
                 {
                     var current = conn.QueryFirstOrDefault<ReceiptDateRow>(

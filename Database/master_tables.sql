@@ -16,6 +16,8 @@ CREATE TABLE school_groups (
     group_name      VARCHAR(100)    NOT NULL,
     subdomain       VARCHAR(50)     NOT NULL,   -- e.g. "srividya" → srividya.edu-care.in
     db_name         VARCHAR(100)    NULL,        -- e.g. "ascent_group_1" — set manually after DB creation
+    db_username     VARCHAR(100)    NULL,        -- per-DB SQL login (fastwebhost assigns one per database); NULL = template creds
+    db_password     VARCHAR(200)    NULL,
     login_code      VARCHAR(10)     NULL,        -- 4-digit code parents enter in the single (multi-school) app; set via control app
     description     VARCHAR(200)    NULL,
     status          VARCHAR(10)     NOT NULL DEFAULT 'Active',
@@ -196,12 +198,18 @@ CREATE TABLE school_settings (
     fee_message_to_teacher          VARCHAR(5)      NULL,   -- Y / N
     student_concession_enabled      VARCHAR(25)     NULL,   -- Enable / Disable
     homework_sms_enabled            BIT             NOT NULL DEFAULT 0,   -- send SMS to parents when Daily Homework is saved
+    integration_api_key             VARCHAR(50)     NULL,   -- static X-Api-Key for the VB6 / AscentSyncTool integration
     created_by                      VARCHAR(25)     NULL,
     created_at                      DATETIME        NOT NULL DEFAULT GETDATE(),
     machine_id                      VARCHAR(20)     NULL,
     CONSTRAINT PK_school_settings       PRIMARY KEY (school_id),
     CONSTRAINT FK_school_settings_school FOREIGN KEY (school_id) REFERENCES schools(school_id)
 );
+GO
+
+-- Two schools can't share an integration key; filtered so NULLs don't collide
+CREATE UNIQUE INDEX UQ_school_settings_api_key
+    ON school_settings (integration_api_key) WHERE integration_api_key IS NOT NULL;
 GO
 
 
@@ -362,6 +370,8 @@ CREATE TABLE parent_accounts (
     otp_expires_at  DATETIME        NULL,
     is_active       BIT             NOT NULL DEFAULT 1,
     last_login_at   DATETIME        NULL,
+    device_id       VARCHAR(255)    NULL,   -- device bound at the last OTP login (one device per parent)
+    device_bound_at DATETIME        NULL,
     created_at      DATETIME        NOT NULL DEFAULT GETDATE(),
     CONSTRAINT PK_parent_accounts           PRIMARY KEY (parent_id),
     CONSTRAINT UQ_parent_accounts_mobile    UNIQUE (mobile)
@@ -370,6 +380,28 @@ CREATE TABLE parent_accounts (
 GO
 -- Filtered unique index: enforces uniqueness only for non-NULL emails
 CREATE UNIQUE INDEX UX_parent_accounts_email ON parent_accounts(email) WHERE email IS NOT NULL;
+GO
+
+
+-- ============================================================
+-- 13b. parent_otp
+--     Parent SMS-OTP login: one row per OTP request. Only the SHA-256 hash is stored;
+--     5-minute expiry; request-otp rate-limits on recent rows per mobile.
+--     (Same as sms_otp_migration.sql.)
+-- ============================================================
+CREATE TABLE parent_otp (
+    otp_id     INT          NOT NULL IDENTITY(1,1),
+    mobile     VARCHAR(20)  NOT NULL,
+    otp_hash   VARCHAR(64)  NOT NULL,   -- SHA-256 of the 6-digit OTP
+    device_id  VARCHAR(255) NOT NULL,   -- device that requested the OTP
+    expires_at DATETIME     NOT NULL,   -- 5 minutes from created_at
+    is_used    BIT          NOT NULL DEFAULT 0,
+    created_at DATETIME     NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT PK_parent_otp PRIMARY KEY (otp_id)
+);
+GO
+
+CREATE INDEX IX_parent_otp_lookup ON parent_otp (mobile, is_used, expires_at);
 GO
 
 

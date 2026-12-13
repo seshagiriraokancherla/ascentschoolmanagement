@@ -42,13 +42,13 @@ namespace AscentSchools.Data.Repositories.School
                     @"SELECT cs.subject_id SubjectId, sub.subject_name SubjectName,
                              CAST(ISNULL(em.SubMax, 100) AS DECIMAL(6,2)) MaxMarks,
                              CAST(em.ActMax AS DECIMAL(6,2)) ActivityMaxMarks,
-                             em.GradeTypeId, cs.grade_only GradeOnly, cs.language_slot LanguageSlot,
+                             em.GradeTypeId, CAST(em.SubMin AS DECIMAL(8,2)) SubjectMinMarks, cs.grade_only GradeOnly, cs.language_slot LanguageSlot,
                              CAST(CASE WHEN em.ExamRowId IS NULL THEN 0 ELSE 1 END AS BIT) InExam
                       FROM class_subjects cs
                       JOIN subjects sub ON sub.subject_id = cs.subject_id
                       OUTER APPLY (
                           SELECT TOP 1 em.sub_max_marks SubMax, em.activity_max_marks ActMax,
-                                       em.grade_type_id GradeTypeId, em.id ExamRowId
+                                       em.grade_type_id GradeTypeId, em.subject_min_marks SubMin, em.id ExamRowId
                           FROM exam_master em
                           WHERE em.school_id = @schoolId AND em.academic_year_id = @academicYearId
                             AND em.exam_type_id = @examTypeId AND em.class_id = @classId
@@ -64,7 +64,7 @@ namespace AscentSchools.Data.Repositories.School
                 // Active, so filtering by class+section alone would mix years.
                 var students = conn.Query<StudentRow>(
                     @"SELECT student_id StudentId, student_name StudentName,
-                             admission_no AdmissionNo, father_name FatherName,
+                             admission_no AdmissionNo, father_name FatherName, mother_name MotherName, date_of_birth DateOfBirth,
                              first_language FirstLanguage, second_language SecondLanguage,
                              third_language ThirdLanguage
                       FROM students
@@ -138,6 +138,8 @@ namespace AscentSchools.Data.Repositories.School
                 // mapped to the class but with no exam row (default max 100) isn't part of the exam,
                 // so it mustn't inflate the denominator. No exam rows at all → every mapped subject.
                 var examSubjects = subjects.Any(s => s.InExam) ? subjects.Where(s => s.InExam) : subjects;
+                var examSubjectIds = new HashSet<int>(examSubjects.Where(s => !s.GradeOnly).Select(s => s.SubjectId));
+                var subjectById    = subjects.ToDictionary(s => s.SubjectId);
                 var maxTotal = examSubjects.Where(s => !s.GradeOnly).Sum(s => s.MaxMarks + (s.ActivityMaxMarks ?? 0));
 
                 var cards = students.Select(st =>
@@ -148,44 +150,70 @@ namespace AscentSchools.Data.Repositories.School
                         byId.TryGetValue(sub.SubjectId, out var m);
                         var absent  = m?.IsAbsent ?? false;
                         var entered = m != null && (m.MarksObtained != null || m.ActivityMarks != null);
-                        decimal? subTotal = !absent && entered
-                            ? (m.MarksObtained ?? 0) + (m.ActivityMarks ?? 0)
-                            : (decimal?)null;
-                        return new MarksCardLineDto
+                        // Absent = absent for the written test only: internal (activity) marks still
+                        // count, so an absent subject's total is its internal marks (null if none).
+                        decimal? subTotal = absent
+                            ? m?.ActivityMarks
+                            : entered ? (m.MarksObtained ?? 0) + (m.ActivityMarks ?? 0) : (decimal?)null;
+                        var subMax = sub.MaxMarks + (sub.ActivityMaxMarks ?? 0);
+                        var line = new MarksCardLineDto
                         {
                             SubjectId     = sub.SubjectId,
                             SubjectLabel  = LanguageLabel(sub, st),
-                            ActivityMarks = absent ? null : m?.ActivityMarks,
+                            ActivityMarks = m?.ActivityMarks,
                             MarksObtained = absent ? null : m?.MarksObtained,
                             IsAbsent      = absent,
                             Entered       = entered,
                             SubjectTotal  = subTotal,
-                            Grade         = subTotal.HasValue ? PickGrade(subjectBands[sub.SubjectId], subTotal.Value) : null,
+                            // No subject grade / % for an absent subject (only the internal part exists).
+                            Grade         = !absent && subTotal.HasValue ? PickGrade(subjectBands[sub.SubjectId], subTotal.Value) : null,
+                            Percent       = !absent && subTotal.HasValue && subMax > 0
+                                ? Math.Round(subTotal.Value / subMax * 100, 2) : (decimal?)null,
                         };
+                        // Same pass rule that decides who is ranked (FailedSubject).
+                        line.Result = absent ? "Absent" : subTotal.HasValue ? (FailedSubject(sub, line) ? "F" : "P") : null;
+                        return line;
                     }).ToList();
 
                     var scored   = lines.Where(l => !gradeOnlyIds.Contains(l.SubjectId)).ToList();
                     var hasMarks = scored.Any(l => l.Entered || l.IsAbsent);
                     var total    = scored.Sum(l => l.SubjectTotal ?? 0);
+                    var failed   = scored.Any(l => examSubjectIds.Contains(l.SubjectId) && FailedSubject(subjectById[l.SubjectId], l));
                     return new MarksCardStudentDto
                     {
                         StudentId   = st.StudentId,
                         StudentName = st.StudentName,
                         AdmissionNo = st.AdmissionNo,
                         FatherName  = st.FatherName,
+                        MotherName  = st.MotherName,
+                        DateOfBirth = st.DateOfBirth,
                         Lines       = lines,
                         HasMarks    = hasMarks,
                         Total       = total,
                         MaxTotal    = maxTotal,
-                        TotalGrade  = hasMarks ? PickGrade(totalBands, total) : null,
+                        // No overall grade when any subject is failed or absent (failed covers both).
+                        TotalGrade  = hasMarks && !failed ? PickGrade(totalBands, total) : null,
+                        IsFailed    = failed,
+                        Percent     = hasMarks && maxTotal > 0 ? Math.Round(total / maxTotal * 100, 2) : (decimal?)null,
                     };
                 }).ToList();
 
-                // Rank within the section — equal totals share a rank and the next rank
-                // skips (1, 1, 3). Students with no marks at all are not ranked.
-                var ranked = cards.Where(c => c.HasMarks).OrderByDescending(c => c.Total).ToList();
+                // Subject highest — the best subject total among this section's students.
+                var highest = cards.SelectMany(c => c.Lines)
+                    .Where(l => l.SubjectTotal.HasValue && !l.IsAbsent)   // an absent student's internal-only total isn't a contender
+                    .GroupBy(l => l.SubjectId)
+                    .ToDictionary(g => g.Key, g => g.Max(l => l.SubjectTotal.Value));
+                foreach (var l in cards.SelectMany(c => c.Lines))
+                    if (highest.TryGetValue(l.SubjectId, out var hi)) l.SubjectHighest = hi;
+
+                // Rank within the section — DENSE: equal totals share a rank and the next
+                // different total gets the next rank (1, 1, 2). Students with no marks at all, and students who failed a
+                // subject, are not ranked (Rank prints "-"); only passed students are ranked.
+                var ranked = cards.Where(c => c.HasMarks && !c.IsFailed).OrderByDescending(c => c.Total).ToList();
                 for (int i = 0; i < ranked.Count; i++)
-                    ranked[i].Rank = i > 0 && ranked[i].Total == ranked[i - 1].Total ? ranked[i - 1].Rank : i + 1;
+                    ranked[i].Rank = i == 0 ? 1
+                                   : ranked[i].Total == ranked[i - 1].Total ? ranked[i - 1].Rank
+                                   : ranked[i - 1].Rank + 1;
 
                 // ── Attendance particulars: June (start year) → March (end year) ──────
                 var startYear = AcademicStartYear(head.AcademicYear);
@@ -276,6 +304,7 @@ namespace AscentSchools.Data.Repositories.School
                         SubjectId        = s.SubjectId,
                         SubjectName      = s.SubjectName,
                         MaxMarks         = s.MaxMarks,
+                        MinMarks         = Math.Round(PassMark(s), 2),
                         ActivityMaxMarks = s.ActivityMaxMarks,
                         HasActivity      = (s.ActivityMaxMarks ?? 0) > 0,
                         HasGradeType     = subjectBands[s.SubjectId].Count > 0,
@@ -285,6 +314,7 @@ namespace AscentSchools.Data.Repositories.School
                     Students      = cards,
                     AttendanceMonths = months,
                     TotalWorkingDays = months.Sum(m => m.WorkingDays ?? 0),
+                    MinTotal      = Math.Round(examSubjects.Where(s => !s.GradeOnly).Sum(s => PassMark(s)), 2),
                 };
             }
         }
@@ -347,6 +377,28 @@ namespace AscentSchools.Data.Repositories.School
             public string SectionName  { get; set; }
         }
 
+        // Failed in a subject: absent, or the subject total (written + activity) is below the
+        // pass mark — exam_master.subject_min_marks when set, else 35% of the subject maximum
+        // (same rule as the Failed Students report's default). Not-entered marks aren't a fail.
+        private const decimal DefaultPassFraction = 0.35m;
+
+        private static bool FailedSubject(SubjectRow sub, MarksCardLineDto line)
+        {
+            if (line.IsAbsent) return true;
+            if (!line.SubjectTotal.HasValue) return false;
+            if (sub.MaxMarks + (sub.ActivityMaxMarks ?? 0) <= 0) return false;
+            return line.SubjectTotal.Value < PassMark(sub);
+        }
+
+        // Pass mark for a subject total: exam_master.subject_min_marks when set, else 35% of the maximum.
+        private static decimal PassMark(SubjectRow sub)
+        {
+            var max = sub.MaxMarks + (sub.ActivityMaxMarks ?? 0);
+            return sub.SubjectMinMarks.HasValue && sub.SubjectMinMarks.Value > 0
+                ? sub.SubjectMinMarks.Value
+                : max * DefaultPassFraction;
+        }
+
         private class SubjectRow
         {
             public int      SubjectId        { get; set; }
@@ -356,6 +408,7 @@ namespace AscentSchools.Data.Repositories.School
             public int?     GradeTypeId      { get; set; }
             public bool     GradeOnly        { get; set; }
             public bool     InExam           { get; set; }   // has an Exam Master row for this exam
+            public decimal? SubjectMinMarks  { get; set; }   // exam_master.subject_min_marks (pass mark)
             public byte?    LanguageSlot     { get; set; }
         }
 
@@ -365,6 +418,8 @@ namespace AscentSchools.Data.Repositories.School
             public string StudentName { get; set; }
             public string AdmissionNo { get; set; }
             public string FatherName  { get; set; }
+            public string MotherName  { get; set; }
+            public DateTime? DateOfBirth { get; set; }
             public string FirstLanguage  { get; set; }
             public string SecondLanguage { get; set; }
             public string ThirdLanguage  { get; set; }

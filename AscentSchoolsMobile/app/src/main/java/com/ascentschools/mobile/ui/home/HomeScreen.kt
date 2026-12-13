@@ -1,5 +1,8 @@
 package com.ascentschools.mobile.ui.home
 
+import com.ascentschools.mobile.wakeup.WakeupManager
+import com.ascentschools.mobile.wakeup.WakeupStore
+
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -130,6 +133,21 @@ fun HomeScreen(
     // works for baked flavors too since /branding resolves from the school code.
     var brandColorHex by remember { mutableStateOf(tokenStore.brandingPrimaryColor) }
     var logoUrl       by remember { mutableStateOf(tokenStore.brandingLogoUrl) }
+
+    // School morning wake-up call (Phase 163). Re-synced on every open / child switch
+    // (HomeScreen is recreated on child switch). Menu toggle only shows when the school has it on.
+    val wakeupStore = remember { WakeupStore(context) }
+    var wakeupSchoolOn  by remember { mutableStateOf(wakeupStore.schoolEnabled) }
+    var wakeupParentOn  by remember { mutableStateOf(wakeupStore.parentOn) }
+    var showExactAlarmAsk by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        WakeupManager.sync(context, tokenStore)
+        wakeupSchoolOn = wakeupStore.schoolEnabled
+        if (wakeupStore.schoolEnabled && wakeupStore.parentOn &&
+            !WakeupManager.canScheduleExact(context) && !wakeupStore.askedExactAlarm) {
+            showExactAlarmAsk = true
+        }
+    }
 
     LaunchedEffect(Unit) {
         authRepo.getChildren().onSuccess { children = it }
@@ -275,17 +293,37 @@ fun HomeScreen(
                                 onClick     = { menuExpanded = false; showSwitch = true }
                             )
                         }
+                        if (wakeupSchoolOn) {
+                            DropdownMenuItem(
+                                text        = { Text(if (wakeupParentOn) "Wake-up call: On" else "Wake-up call: Off") },
+                                leadingIcon = {
+                                    Icon(if (wakeupParentOn) Icons.Default.Alarm else Icons.Default.AlarmOff, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    wakeupParentOn = !wakeupParentOn
+                                    wakeupStore.parentOn = wakeupParentOn
+                                    WakeupManager.schedule(context)
+                                    Toast.makeText(
+                                        context,
+                                        if (wakeupParentOn) "Morning wake-up call turned on" else "Morning wake-up call turned off",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    if (wakeupParentOn && !WakeupManager.canScheduleExact(context)) showExactAlarmAsk = true
+                                }
+                            )
+                        }
                         if (onChangeSchool != null) {
                             DropdownMenuItem(
                                 text        = { Text("Change School") },
                                 leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
-                                onClick     = { menuExpanded = false; onChangeSchool() }
+                                onClick     = { menuExpanded = false; WakeupManager.cancel(context); onChangeSchool() }
                             )
                         }
                         DropdownMenuItem(
                             text        = { Text("Logout") },
                             leadingIcon = { Icon(Icons.Default.Logout, contentDescription = null) },
-                            onClick     = { menuExpanded = false; onLogout() }
+                            onClick     = { menuExpanded = false; WakeupManager.cancel(context); onLogout() }
                         )
                     }
                 }
@@ -379,6 +417,30 @@ fun HomeScreen(
                 FeatureContent(tab)
             }
         }
+    }
+
+    // ── Wake-up call: ask once for "Alarms & reminders" (Android 12+) ──────────
+    if (showExactAlarmAsk) {
+        val done = { showExactAlarmAsk = false; wakeupStore.askedExactAlarm = true }
+        AlertDialog(
+            onDismissRequest = done,
+            title = { Text("Morning wake-up call") },
+            text  = {
+                Text(
+                    "Your school has set a morning wake-up alarm. To make it ring exactly on time, " +
+                    "please allow \"Alarms & reminders\" for this app on the next screen.\n\n" +
+                    "Tip: on some phones (Xiaomi, Oppo, Vivo, Realme) also set this app's battery use to " +
+                    "\"No restrictions\" so the alarm isn't stopped. You can turn the wake-up call off from the menu."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    done()
+                    WakeupManager.exactAlarmSettingsIntent(context)?.let { runCatching { context.startActivity(it) } }
+                }) { Text("Allow") }
+            },
+            dismissButton = { TextButton(onClick = done) { Text("Not now") } }
+        )
     }
 
     // ── Birthday wishes dialog ────────────────────────────────────────────────

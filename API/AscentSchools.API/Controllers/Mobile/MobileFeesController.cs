@@ -106,6 +106,10 @@ namespace AscentSchools.API.Controllers.Mobile
                 { "group_id",  ctx.GroupId.ToString()  },
                 { "school_id", ctx.SchoolId.ToString() },
             };
+            // Razorpay Route split — null for every school without linked accounts.
+            var split = RouteSplitHelper.PlanForOrder(
+                _gwRepo, ctx.DbName, ctx.SchoolId, yearStudentId.Value, request.Items, creds);
+
             var gateway     = GatewayServiceFactory.Get(creds.GatewayName);
             var orderResult = gateway.CreateExternalOrder(creds, new GatewayOrderContext
             {
@@ -116,6 +120,7 @@ namespace AscentSchools.API.Controllers.Mobile
                 Customer    = GatewayCustomer.From(
                                   _gwRepo.GetPaymentCustomer(ctx.DbName, ctx.SchoolId, yearStudentId.Value)),
                 ReturnUrl   = GatewayOrderRefs.EasebuzzReturnUrl(Request),
+                Transfers   = RouteSplitHelper.OrderTransfers(split, ctx.SchoolId, yearStudentId.Value),
             });
             if (!orderResult.Success)
                 return ServerError($"Could not create payment order: {orderResult.Error}");
@@ -138,6 +143,7 @@ namespace AscentSchools.API.Controllers.Mobile
                 total, yearStudentId.Value, request.AcademicYearId,
                 modeId.Value, JsonConvert.SerializeObject(payloadRequest),
                 ResolveClientSource());
+            RouteSplitHelper.Record(_gwRepo, ctx.DbName, ctx.SchoolId, gatewayOrderId, split);
 
             return Created(new CreatePaymentOrderResponse
             {

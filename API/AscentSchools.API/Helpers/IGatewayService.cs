@@ -81,6 +81,20 @@ namespace AscentSchools.API.Helpers
 
         /// <summary>Absolute URL the gateway posts the result to (Easebuzz surl/furl).</summary>
         public string ReturnUrl { get; set; }
+
+        /// <summary>
+        /// Razorpay Route: split of this order to linked accounts, settled automatically on capture.
+        /// Null/empty = no split (every school without Route). Ignored by other gateways.
+        /// </summary>
+        public List<GatewayTransfer> Transfers { get; set; }
+    }
+
+    /// <summary>One Razorpay Route transfer to a linked account (amount in paise).</summary>
+    public class GatewayTransfer
+    {
+        public string Account     { get; set; }   // acc_xxx
+        public long   AmountPaise { get; set; }
+        public Dictionary<string, string> Notes { get; set; }
     }
 
     public class ExternalOrderResult

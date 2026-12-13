@@ -172,6 +172,10 @@ interface ApiService {
         @Query("year")  year: Int
     ): Response<ApiResponse<List<CalendarEventDto>>>
 
+    // School morning wake-up alarm (Phase 163); enabled=false when the school has none.
+    @GET("mobile/student/wakeup-call")
+    suspend fun getWakeupCall(): Response<ApiResponse<WakeupCallDto>>
+
     // ── Fees (parent portal endpoints) ───────────────────────────────────────
 
     @GET("mobile/fees/outstanding")

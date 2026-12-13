@@ -15,6 +15,43 @@ namespace AscentSchools.Data.Repositories.Mobile
         private readonly IConnectionFactory _db;
         public MobileDataRepository(IConnectionFactory db) { _db = db; }
 
+        // ── Operating student row (academic-year Option A) ────────────────
+
+        /// <summary>
+        /// A child's token carries one year-specific student_id, but a student has one row per
+        /// academic year. This picks the row the app should show today: the school's CURRENT
+        /// year row (marked Current, else latest Active); else the latest earlier row; else
+        /// (admitted only for a future year) that future row with IsFutureYear = true.
+        /// Null when the student row doesn't exist.
+        /// </summary>
+        public OperatingStudentRow ResolveOperatingStudent(string tenantDbName, long studentId)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+                return conn.QueryFirstOrDefault<OperatingStudentRow>(
+                    @"SELECT TOP 1
+                             s.student_id       StudentId,
+                             s.academic_year_id AcademicYearId,
+                             c.class_name       ClassName,
+                             CAST(CASE WHEN cy.id IS NOT NULL AND s.academic_year_id > cy.id
+                                       THEN 1 ELSE 0 END AS BIT) IsFutureYear
+                      FROM students src
+                      OUTER APPLY (SELECT TOP 1 academic_year_id id FROM academic_years
+                                   WHERE school_id = src.school_id AND status = 'Active'
+                                   ORDER BY is_current DESC, academic_year_id DESC) cy
+                      JOIN students s
+                        ON s.school_id = src.school_id
+                       AND (s.student_id = src.student_id
+                            OR (src.student_unique_id IS NOT NULL
+                                AND s.student_unique_id = src.student_unique_id))
+                      LEFT JOIN classes c ON c.class_id = s.class_id
+                      WHERE src.student_id = @studentId
+                      ORDER BY CASE WHEN s.academic_year_id = cy.id THEN 0
+                                    WHEN s.academic_year_id < cy.id THEN 1
+                                    ELSE 2 END,
+                               s.academic_year_id DESC",
+                    new { studentId });
+        }
+
         // ── Student profile ───────────────────────────────────────────────
 
         public StudentProfileDto GetStudentProfile(string tenantDbName, long studentId)
@@ -301,7 +338,7 @@ namespace AscentSchools.Data.Repositories.Mobile
                         AND  s.date_of_birth IS NOT NULL
                         AND  s.academic_year_id = (SELECT TOP 1 academic_year_id FROM academic_years
                                                     WHERE school_id = @schoolId AND status = 'Active'
-                                                    ORDER BY academic_year_id DESC)
+                                                    ORDER BY is_current DESC, academic_year_id DESC)
                         AND  (@classId IS NULL OR s.class_id = @classId)
                         AND  (
                                 (MONTH(s.date_of_birth) = @month AND DAY(s.date_of_birth) = @day)
@@ -399,5 +436,18 @@ namespace AscentSchools.Data.Repositories.Mobile
             public string FilePath     { get; set; }
             public int?   FileSizeKb   { get; set; }
         }
+    }
+}
+
+namespace AscentSchools.Data.Repositories.Mobile
+{
+    /// <summary>The student row the mobile app should show today (see ResolveOperatingStudent).</summary>
+    public class OperatingStudentRow
+    {
+        public long   StudentId      { get; set; }
+        public int?   AcademicYearId { get; set; }
+        public string ClassName      { get; set; }
+        /// <summary>Admitted only for a year that hasn't started yet.</summary>
+        public bool   IsFutureYear   { get; set; }
     }
 }

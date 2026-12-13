@@ -459,7 +459,7 @@ export default function ReceiptsPage({ category = null, title = 'Fee Receipts' }
               <Descriptions.Item label="Student">{detailReceipt.studentName}</Descriptions.Item>
               <Descriptions.Item label="Admission No">{detailReceipt.admissionNo}</Descriptions.Item>
               <Descriptions.Item label="Father Name">{detailReceipt.fatherName || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Class">{detailReceipt.className || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Class / Section">{[detailReceipt.className, detailReceipt.sectionName].filter(Boolean).join(' - ') || '—'}</Descriptions.Item>
               <Descriptions.Item label="Academic Year">{detailReceipt.academicYear || '—'}</Descriptions.Item>
               <Descriptions.Item label="Payment Date">
                 {dayjs(detailReceipt.paymentDate).format('DD-MM-YYYY')}
@@ -605,6 +605,10 @@ const printCell     = { border: '1px solid #000', padding: '5px 8px' }
 export function ReceiptPrintArea({ receipt, branding }) {
   if (!receipt) return null
   const fmt = (n) => `₹${Number(n || 0).toFixed(2)}`
+  const items = receipt.items || []
+  // The Concession column is printed only when at least one line carries a concession.
+  const hasConcession = items.some((it) => Number(it.concessionAmount) > 0)
+  const classSection = [receipt.className, receipt.sectionName].filter(Boolean).join(' - ') || '—'
 
   return (
     <div className="receipt-print-area">
@@ -633,7 +637,7 @@ export function ReceiptPrintArea({ receipt, branding }) {
               <td style={{ padding: '2px 0' }}><strong>Admission No:</strong> {receipt.admissionNo}</td>
             </tr>
             <tr>
-              <td style={{ padding: '2px 0' }}><strong>Class:</strong> {receipt.className || '—'}</td>
+              <td style={{ padding: '2px 0' }}><strong>Class / Section:</strong> {classSection}</td>
               <td style={{ padding: '2px 0' }}><strong>Academic Year:</strong> {receipt.academicYear || '—'}</td>
             </tr>
             <tr>
@@ -656,22 +660,23 @@ export function ReceiptPrintArea({ receipt, branding }) {
               <th style={printCellHead}>Fee Type</th>
               <th style={printCellHead}>Term</th>
               <th style={{ ...printCellHead, textAlign: 'right' }}>Amount</th>
-              <th style={{ ...printCellHead, textAlign: 'right' }}>Concession</th>
-              <th style={{ ...printCellHead, textAlign: 'right' }}>Net</th>
+              {hasConcession && <th style={{ ...printCellHead, textAlign: 'right' }}>Concession</th>}
+              {hasConcession && <th style={{ ...printCellHead, textAlign: 'right' }}>Net</th>}
             </tr>
           </thead>
           <tbody>
-            {(receipt.items || []).map((it, i) => (
+            {items.map((it, i) => (
               <tr key={i}>
                 <td style={printCell}>{it.feeTypeName || it.routeName || it.hostelName || '—'}</td>
                 <td style={printCell}>{it.termName || '—'}</td>
-                <td style={{ ...printCell, textAlign: 'right' }}>{fmt(it.amount)}</td>
-                <td style={{ ...printCell, textAlign: 'right' }}>{it.concessionAmount > 0 ? fmt(it.concessionAmount) : '—'}</td>
-                <td style={{ ...printCell, textAlign: 'right' }}>{fmt(it.netAmount)}</td>
+                {/* Without concessions Amount equals Net, so a single Amount column is shown. */}
+                <td style={{ ...printCell, textAlign: 'right' }}>{fmt(hasConcession ? it.amount : it.netAmount)}</td>
+                {hasConcession && <td style={{ ...printCell, textAlign: 'right' }}>{it.concessionAmount > 0 ? fmt(it.concessionAmount) : '—'}</td>}
+                {hasConcession && <td style={{ ...printCell, textAlign: 'right' }}>{fmt(it.netAmount)}</td>}
               </tr>
             ))}
             <tr>
-              <td style={{ ...printCell, textAlign: 'right', fontWeight: 'bold' }} colSpan={4}>Total</td>
+              <td style={{ ...printCell, textAlign: 'right', fontWeight: 'bold' }} colSpan={hasConcession ? 4 : 2}>Total</td>
               <td style={{ ...printCell, textAlign: 'right', fontWeight: 'bold' }}>{fmt(receipt.totalAmount)}</td>
             </tr>
           </tbody>

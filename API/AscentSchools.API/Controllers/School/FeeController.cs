@@ -210,6 +210,150 @@ namespace AscentSchools.API.Controllers.School
             return Ok(updated, "Gateway settings saved.");
         }
 
+        // ── Razorpay Route — split settlement (Phase 156) ─────────────────
+
+        private const string RouteMigrationMissing =
+            "Split settlement is not set up on this school's database yet. Run Database/gateway_route_migration.sql first.";
+
+        private static readonly System.Text.RegularExpressions.Regex RazorpayAccountIdPattern =
+            new System.Text.RegularExpressions.Regex("^acc_[A-Za-z0-9]{6,30}$");
+
+        // GET school/fees/route-settings
+        [HttpGet, Route("route-settings")]
+        public HttpResponseMessage GetRouteSettings() =>
+            Ok(_gatewayRepo.GetRouteSettings(Tenant.TenantDbName, Tenant.SchoolId));
+
+        // POST school/fees/route-accounts
+        [HttpPost, Route("route-accounts")]
+        public HttpResponseMessage CreateRouteAccount([FromBody] SaveRouteAccountRequest request)
+        {
+            var error = ValidateRouteAccount(request, 0);
+            if (error != null) return BadRequest(error);
+            var id = _gatewayRepo.CreateRouteAccount(Tenant.TenantDbName, Tenant.SchoolId, request, Tenant.FullName);
+            return Created(new { routeAccountId = id }, "Linked account added.");
+        }
+
+        // PUT school/fees/route-accounts/{id}
+        [HttpPut, Route("route-accounts/{id:int}")]
+        public HttpResponseMessage UpdateRouteAccount(int id, [FromBody] SaveRouteAccountRequest request)
+        {
+            var error = ValidateRouteAccount(request, id);
+            if (error != null) return BadRequest(error);
+            if (!_gatewayRepo.UpdateRouteAccount(Tenant.TenantDbName, Tenant.SchoolId, id, request))
+                return NotFound("Linked account not found.");
+            return Ok<object>(null, "Linked account updated.");
+        }
+
+        // DELETE school/fees/route-accounts/{id}
+        [HttpDelete, Route("route-accounts/{id:int}")]
+        public HttpResponseMessage DeleteRouteAccount(int id)
+        {
+            if (!_gatewayRepo.RouteTablesExist(Tenant.TenantDbName)) return BadRequest(RouteMigrationMissing);
+            var error = _gatewayRepo.DeleteRouteAccount(Tenant.TenantDbName, Tenant.SchoolId, id);
+            if (error != null) return BadRequest(error);
+            return Ok<object>(null, "Linked account deleted.");
+        }
+
+        private string ValidateRouteAccount(SaveRouteAccountRequest r, int excludeId)
+        {
+            if (!_gatewayRepo.RouteTablesExist(Tenant.TenantDbName)) return RouteMigrationMissing;
+            if (r == null) return "Request body is required.";
+            r.AccountName       = r.AccountName?.Trim();
+            r.RazorpayAccountId = r.RazorpayAccountId?.Trim();
+            r.BankAccountNo     = string.IsNullOrWhiteSpace(r.BankAccountNo) ? null : r.BankAccountNo.Trim();
+            if (string.IsNullOrWhiteSpace(r.AccountName)) return "Account name is required.";
+            if (r.AccountName.Length > 100) return "Account name must be 100 characters or fewer.";
+            if (string.IsNullOrWhiteSpace(r.RazorpayAccountId) || !RazorpayAccountIdPattern.IsMatch(r.RazorpayAccountId))
+                return "Razorpay Account Id must look like acc_XXXXXXXXXXXXXX (copy it from Razorpay → Route → Accounts).";
+            if (r.BankAccountNo != null && r.BankAccountNo.Length > 30) return "Bank account number is too long.";
+            if (_gatewayRepo.RouteAccountIdTaken(Tenant.TenantDbName, Tenant.SchoolId, r.RazorpayAccountId, excludeId))
+                return "This Razorpay Account Id is already added.";
+            return null;
+        }
+
+        // PUT school/fees/route-rules — replaces the full rule set
+        [HttpPut, Route("route-rules")]
+        public HttpResponseMessage SaveRouteRules([FromBody] SaveRouteRulesRequest request)
+        {
+            if (!_gatewayRepo.RouteTablesExist(Tenant.TenantDbName)) return BadRequest(RouteMigrationMissing);
+            var rules = request?.Rules ?? new List<RouteRuleDto>();
+            if (rules.Count > 200) return BadRequest("Too many rules (max 200).");
+
+            var accountIds = new HashSet<int>(
+                _gatewayRepo.GetRouteAccounts(Tenant.TenantDbName, Tenant.SchoolId).Select(a => a.RouteAccountId));
+            var validCategories = new[] { "FeeType", "Transport", "Hostel" };
+
+            for (var i = 0; i < rules.Count; i++)
+            {
+                var r = rules[i];
+                var row = $"Rule {i + 1}: ";
+                r.Category = validCategories.FirstOrDefault(c => string.Equals(c, r.Category?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (r.Category == null) return BadRequest(row + "category must be Fee type, Transport or Hostel.");
+                r.FeeTypeName = r.Category == "FeeType" && !string.IsNullOrWhiteSpace(r.FeeTypeName) ? r.FeeTypeName.Trim() : null;
+                if (r.FeeTypeName != null && r.FeeTypeName.Length > 100) return BadRequest(row + "fee type name is too long.");
+                if (!accountIds.Contains(r.RouteAccountId)) return BadRequest(row + "choose a linked account.");
+                r.ClassIds = (r.ClassIds ?? new List<int>()).Where(c => c > 0).Distinct().ToList();
+            }
+
+            // Two rules for the same fee type must not claim the same class — the split would be ambiguous.
+            foreach (var g in rules.GroupBy(r => r.Category + "|" + (r.FeeTypeName ?? "").ToLowerInvariant()))
+            {
+                var label = g.First().Category == "FeeType" ? (g.First().FeeTypeName ?? "Any fee type") : g.First().Category;
+                if (g.Count(r => r.ClassIds.Count == 0) > 1)
+                    return BadRequest($"{label}: more than one rule covers all classes.");
+                var dup = g.SelectMany(r => r.ClassIds).GroupBy(c => c).FirstOrDefault(c => c.Count() > 1);
+                if (dup != null)
+                    return BadRequest($"{label}: the same class is in more than one rule.");
+            }
+
+            _gatewayRepo.SaveRouteRules(Tenant.TenantDbName, Tenant.SchoolId, rules);
+            return Ok(_gatewayRepo.GetRouteSettings(Tenant.TenantDbName, Tenant.SchoolId), "Split rules saved.");
+        }
+
+        // PUT school/fees/route-charges — who bears Razorpay's charges
+        [HttpPut, Route("route-charges")]
+        public HttpResponseMessage SaveRouteCharges([FromBody] SaveRouteChargesRequest request)
+        {
+            if (!_gatewayRepo.RouteTablesExist(Tenant.TenantDbName)) return BadRequest(RouteMigrationMissing);
+            var bearer = string.Equals(request?.ChargesBorneBy, "School", StringComparison.OrdinalIgnoreCase) ? "School" : "Parent";
+            int? deduct = null;
+            if (bearer == "School")
+            {
+                deduct = request?.DeductAccountId;
+                var accounts = _gatewayRepo.GetRouteAccounts(Tenant.TenantDbName, Tenant.SchoolId);
+                if (!deduct.HasValue || accounts.All(a => a.RouteAccountId != deduct.Value))
+                    return BadRequest("Choose the linked account that absorbs Razorpay's charges.");
+            }
+            _gatewayRepo.SaveRouteCharges(Tenant.TenantDbName, Tenant.SchoolId, bearer, deduct, Tenant.FullName);
+            return Ok<object>(null, "Charges setting saved.");
+        }
+
+        // GET school/fees/route-transfers?status=Failed — recent splits (newest 100)
+        [HttpGet, Route("route-transfers")]
+        public HttpResponseMessage GetRouteTransfers(string status = null) =>
+            Ok(_gatewayRepo.GetRouteTransfers(Tenant.TenantDbName, Tenant.SchoolId,
+                                              string.IsNullOrWhiteSpace(status) ? null : status.Trim()));
+
+        // POST school/fees/route-transfers/{gatewayOrderId}/retry — re-run a failed after-capture split
+        [HttpPost, Route("route-transfers/{gatewayOrderId:int}/retry")]
+        public HttpResponseMessage RetryRouteTransfer(int gatewayOrderId)
+        {
+            var t = _gatewayRepo.GetRouteTransfer(Tenant.TenantDbName, Tenant.SchoolId, gatewayOrderId);
+            if (t == null) return NotFound("Split not found.");
+            if (t.Mode != RouteSplitHelper.ModeAfterCapture)
+                return BadRequest("This split was sent inside the Razorpay order — check it in Razorpay → Route → Transfers.");
+            if (t.Status != "Failed" && t.Status != "Pending")
+                return BadRequest($"This split is '{t.Status}', nothing to retry.");
+            if (string.IsNullOrWhiteSpace(t.PaymentId))
+                return BadRequest("The payment for this order is not confirmed yet.");
+
+            RouteSplitHelper.RunAfterCapture(_gatewayRepo, Tenant.TenantDbName, Tenant.SchoolId, gatewayOrderId, t.PaymentId);
+            var after = _gatewayRepo.GetRouteTransfer(Tenant.TenantDbName, Tenant.SchoolId, gatewayOrderId);
+            return after?.Status == "Done"
+                ? Ok(after, "Split transferred.")
+                : BadRequest(after?.Error ?? "Split failed.");
+        }
+
         // ── Online Payment: create order ──────────────────────────────────
 
         // POST school/fees/payment-orders
@@ -241,6 +385,10 @@ namespace AscentSchools.API.Controllers.School
                 { "school_id", Tenant.SchoolId.ToString() },
             };
 
+            // Razorpay Route split — null for every school without linked accounts.
+            var split = RouteSplitHelper.PlanForOrder(
+                _gatewayRepo, Tenant.TenantDbName, Tenant.SchoolId, request.StudentId, request.Items, creds);
+
             var gateway     = GatewayServiceFactory.Get(creds.GatewayName);
             var orderResult = gateway.CreateExternalOrder(creds, new GatewayOrderContext
             {
@@ -251,6 +399,7 @@ namespace AscentSchools.API.Controllers.School
                 Customer    = GatewayCustomer.From(
                                   _gatewayRepo.GetPaymentCustomer(Tenant.TenantDbName, Tenant.SchoolId, request.StudentId)),
                 ReturnUrl   = GatewayOrderRefs.EasebuzzReturnUrl(Request),
+                Transfers   = RouteSplitHelper.OrderTransfers(split, Tenant.SchoolId, request.StudentId),
             });
 
             if (!orderResult.Success)
@@ -264,6 +413,7 @@ namespace AscentSchools.API.Controllers.School
                 creds.GatewayName, orderResult.ExternalOrderId,
                 total, request.StudentId, request.AcademicYearId,
                 request.PaymentModeId, payloadJson, Tenant.FullName);
+            RouteSplitHelper.Record(_gatewayRepo, Tenant.TenantDbName, Tenant.SchoolId, gatewayOrderId, split);
 
             return Created(new CreatePaymentOrderResponse
             {

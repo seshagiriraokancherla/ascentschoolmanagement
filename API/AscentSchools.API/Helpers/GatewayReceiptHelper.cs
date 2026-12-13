@@ -44,6 +44,10 @@ namespace AscentSchools.API.Helpers
 
                 var receiptId = feeRepo.CollectFee(dbName, schoolId, createdBy, collect);
                 gatewayRepo.MarkOrderPaid(dbName, order.GatewayOrderId, paymentId, receiptId);
+
+                // Razorpay Route, school-pays-charges mode: split the captured payment now that
+                // Razorpay's actual fee is known. No-op for every other order; never throws.
+                RouteSplitHelper.RunAfterCapture(gatewayRepo, dbName, schoolId, order.GatewayOrderId, paymentId);
                 return receiptId;
             }
             catch

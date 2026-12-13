@@ -23,7 +23,7 @@ namespace AscentSchools.Data.Repositories.School
                             SELECT TOP 1 academic_year_id
                             FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)",
+                            ORDER BY is_current DESC, academic_year_id DESC)",
                     new { schoolId });
 
                 // ── 2. Today's attendance ─────────────────────────────────────
@@ -43,7 +43,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND s.academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)",
+                            ORDER BY is_current DESC, academic_year_id DESC)",
                     new { schoolId }) ?? new AttendanceRow();
 
                 var attMarked = todayAtt.TotalMarked > 0;

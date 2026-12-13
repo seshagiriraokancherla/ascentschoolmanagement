@@ -80,6 +80,7 @@ export const PATH_PERM = {
   '/students/promote':          P.STUDENT_EDIT,
   '/students/blood-group':      P.STUDENT_VIEW,
   '/students/360':              P.STUDENT_VIEW,
+  '/students/enquiries':        P.STUDENT_VIEW,
   '/students/:id':              P.STUDENT_VIEW,
 
   '/fees/structure':            P.FEE_EDIT,
@@ -133,6 +134,7 @@ export const PATH_PERM = {
   '/settings/users':            P.USER_MANAGE,
   '/settings/payment-gateway':  P.SETTINGS_MANAGE,
   '/settings/sms-gateway':      P.SETTINGS_MANAGE,
+  '/settings/wakeup-call':      P.SETTINGS_MANAGE,
   '/settings/message-reports':  P.SETTINGS_MANAGE,
   '/settings/r2-storage':       P.SETTINGS_MANAGE,
 

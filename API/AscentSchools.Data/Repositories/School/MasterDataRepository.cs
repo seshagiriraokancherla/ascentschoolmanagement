@@ -22,7 +22,7 @@ namespace AscentSchools.Data.Repositories.School
                                 hostel_fee_frequency HostelFeeFrequency,
                                 boarding_type BoardingType,
                                 new_admissions_enabled NewAdmissionsEnabled,
-                                school_id SchoolId
+                                school_id SchoolId, is_current IsCurrentFlag, age_as_on AgeAsOn
                          FROM academic_years
                          WHERE school_id = @schoolId
                          {(activeOnly ? "AND status = 'Active'" : "")}
@@ -32,20 +32,80 @@ namespace AscentSchools.Data.Repositories.School
             {
                 var years = conn.Query<AcademicYearDto>(sql, new { schoolId }).ToList();
 
-                // Mark the most recently created Active year as current
-                bool currentSet = false;
-                foreach (var y in years)
-                {
-                    if (!currentSet && string.Equals(y.Status, "Active", System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        y.IsCurrent = true;
-                        currentSet = true;
-                    }
-                }
+                // Current = the Active year marked is_current; if none is marked, the latest
+                // Active year (same rule as every current-year SQL lookup:
+                // ORDER BY is_current DESC, academic_year_id DESC).
+                var current = years.FirstOrDefault(y => y.IsCurrentFlag && IsActive(y.Status))
+                           ?? years.FirstOrDefault(y => IsActive(y.Status));
+                if (current != null) current.IsCurrent = true;
 
                 return years;
             }
         }
+
+        private static bool IsActive(string status)
+            => string.Equals(status, "Active", System.StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The current year id (marked Current, else latest Active), or null when none.</summary>
+        public int? GetCurrentAcademicYearId(string tenantDbName, int schoolId)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+                return conn.QueryFirstOrDefault<int?>(
+                    @"SELECT TOP 1 academic_year_id FROM academic_years
+                      WHERE school_id = @schoolId AND status = 'Active'
+                      ORDER BY is_current DESC, academic_year_id DESC",
+                    new { schoolId });
+        }
+
+        /// <summary>
+        /// Makes one year the school's current (operating) year. Returns null on success,
+        /// else the reason it was refused. Exactly one row per school ends up is_current = 1.
+        /// </summary>
+        public string SetCurrentAcademicYear(string tenantDbName, int schoolId, int id)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+            {
+                var status = conn.QueryFirstOrDefault<string>(
+                    "SELECT status FROM academic_years WHERE academic_year_id = @id AND school_id = @schoolId",
+                    new { id, schoolId });
+                if (status == null)    return "Academic year not found.";
+                if (!IsActive(status)) return "Only an Active year can be made current. Make it Active first.";
+
+                conn.Execute(
+                    @"UPDATE academic_years
+                      SET    is_current = CASE WHEN academic_year_id = @id THEN 1 ELSE 0 END
+                      WHERE  school_id = @schoolId
+                        AND  (is_current = 1 OR academic_year_id = @id)",
+                    new { id, schoolId });
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Why a new student can't be registered into this year, or null when they can
+        /// (year exists, is Active, and New Admissions isn't turned off).
+        /// </summary>
+        public string GetAdmissionBlockReason(string tenantDbName, int schoolId, int academicYearId)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+            {
+                var y = conn.QueryFirstOrDefault<AcademicYearDto>(
+                    @"SELECT academic_year AcademicYear, status Status,
+                             new_admissions_enabled NewAdmissionsEnabled
+                      FROM academic_years WHERE academic_year_id = @academicYearId AND school_id = @schoolId",
+                    new { academicYearId, schoolId });
+                if (y == null)          return "Academic year not found.";
+                if (!IsActive(y.Status)) return $"Academic year {y.AcademicYear} is not Active.";
+                if (!y.AdmissionsOpen)
+                    return $"New admissions are closed for {y.AcademicYear}. " +
+                           "Enable 'New Admissions' for that year in Master Data → Academic Years.";
+                return null;
+            }
+        }
+
+        /// <summary>True when this year is the school's current year (marked, or the fallback).</summary>
+        public bool IsCurrentAcademicYear(string tenantDbName, int schoolId, int id)
+            => GetCurrentAcademicYearId(tenantDbName, schoolId) == id;
 
         public int CreateAcademicYear(string tenantDbName, int schoolId, SaveAcademicYearRequest r)
         {
@@ -54,17 +114,19 @@ namespace AscentSchools.Data.Repositories.School
                     @"INSERT INTO academic_years
                         (academic_year, start_month, end_month, status,
                          registration_fee_frequency, transport_fee_frequency,
-                         hostel_fee_frequency, boarding_type, new_admissions_enabled, school_id)
+                         hostel_fee_frequency, boarding_type, new_admissions_enabled, age_as_on, school_id)
                       VALUES
                         (@AcademicYear, @StartMonth, @EndMonth, @Status,
                          @RegistrationFeeFrequency, @TransportFeeFrequency,
-                         @HostelFeeFrequency, @BoardingType, @NewAdmissionsEnabled, @schoolId);
+                         @HostelFeeFrequency, @BoardingType, @NewAdmissionsEnabled, @ageAsOn, @schoolId);
                       SELECT CAST(SCOPE_IDENTITY() AS INT)",
                     new
                     {
                         r.AcademicYear, r.StartMonth, r.EndMonth, r.Status,
                         r.RegistrationFeeFrequency, r.TransportFeeFrequency,
-                        r.HostelFeeFrequency, r.BoardingType, r.NewAdmissionsEnabled, schoolId
+                        r.HostelFeeFrequency, r.BoardingType, r.NewAdmissionsEnabled,
+                        ageAsOn = (r.AgeAsOn ?? AcademicYearDto.DefaultAgeAsOn(r.AcademicYear))?.Date,
+                        schoolId
                     });
         }
 
@@ -77,13 +139,14 @@ namespace AscentSchools.Data.Repositories.School
                         status = @Status, registration_fee_frequency = @RegistrationFeeFrequency,
                         transport_fee_frequency = @TransportFeeFrequency,
                         hostel_fee_frequency = @HostelFeeFrequency, boarding_type = @BoardingType,
-                        new_admissions_enabled = @NewAdmissionsEnabled
+                        new_admissions_enabled = @NewAdmissionsEnabled, age_as_on = @ageAsOn
                       WHERE academic_year_id = @id AND school_id = @schoolId",
                     new
                     {
                         r.AcademicYear, r.StartMonth, r.EndMonth, r.Status,
                         r.RegistrationFeeFrequency, r.TransportFeeFrequency,
-                        r.HostelFeeFrequency, r.BoardingType, r.NewAdmissionsEnabled, id, schoolId
+                        r.HostelFeeFrequency, r.BoardingType, r.NewAdmissionsEnabled,
+                        ageAsOn = r.AgeAsOn?.Date, id, schoolId
                     });
         }
 

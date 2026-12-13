@@ -2,6 +2,7 @@ using AscentSchools.Core.DTOs.School.Marks;
 using AscentSchools.Data.ConnectionFactory;
 using Dapper;
 using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 
 namespace AscentSchools.Data.Repositories.School
@@ -55,7 +56,7 @@ namespace AscentSchools.Data.Repositories.School
                 return conn.ExecuteScalar<int>(
                     @"SELECT TOP 1 academic_year_id FROM academic_years
                       WHERE school_id = @schoolId AND status = 'Active'
-                      ORDER BY academic_year_id DESC",
+                      ORDER BY is_current DESC, academic_year_id DESC",
                     new { schoolId });
         }
 
@@ -91,6 +92,22 @@ namespace AscentSchools.Data.Repositories.School
                       " + ExamConfigApply + @"
                       WHERE cs.school_id = @schoolId AND cs.academic_year_id = @academicYearId
                         AND cs.class_id = @classId AND cs.status = 'Active'
+                        -- Only the subjects this exam has in Exam Master. If the exam has no
+                        -- Exam Master rows for the class at all, show every mapped subject (old
+                        -- behaviour), and always keep a subject that already has saved marks for
+                        -- this exam so existing entries are never hidden.
+                        AND (em.ExamId IS NOT NULL
+                             OR NOT EXISTS (
+                                 SELECT 1 FROM exam_master x
+                                 WHERE x.school_id = @schoolId AND x.academic_year_id = @academicYearId
+                                   AND x.exam_type_id = @examTypeId AND x.class_id = @classId
+                                   AND ISNULL(x.exam_status, 'Active') = 'Active')
+                             OR EXISTS (
+                                 SELECT 1 FROM student_marks sm
+                                 JOIN students st ON st.student_id = sm.student_id
+                                 WHERE sm.school_id = @schoolId AND sm.academic_year_id = @academicYearId
+                                   AND sm.exam_type_id = @examTypeId AND sm.subject_id = cs.subject_id
+                                   AND st.class_id = @classId AND st.academic_year_id = @academicYearId))
                       ORDER BY ISNULL(cs.display_order, 9999), sub.subject_name",
                     new { schoolId, academicYearId, examTypeId, classId }).ToList();
 
@@ -193,10 +210,37 @@ namespace AscentSchools.Data.Repositories.School
 
         // ── Save Marks (upsert per entry; carries exam_id + activity) ───────────
 
+        /// <summary>
+        /// Range check for a save batch (web grid, CSV import, mobile). Returns an error message,
+        /// or null when every entry is within 0..max. Absent means absent for the WRITTEN test only:
+        /// its written marks are not checked, but internal (activity) marks still are.
+        /// </summary>
+        public static string ValidateEntries(SaveMarksRequest req)
+        {
+            foreach (var e in req.Entries)
+            {
+                var max = e.MaxMarks > 0 ? e.MaxMarks : 100;
+                if (!e.IsAbsent && (e.MarksObtained < 0 || e.MarksObtained > max))
+                    return $"Marks {e.MarksObtained} are outside 0-{max} (student {e.StudentId}, subject {e.SubjectId}).";
+                if (e.ActivityMarks.HasValue)
+                {
+                    if (e.ActivityMarks.Value < 0)
+                        return $"Activity marks cannot be negative (student {e.StudentId}, subject {e.SubjectId}).";
+                    if (e.ActivityMaxMarks.HasValue && e.ActivityMarks.Value > e.ActivityMaxMarks.Value)
+                        return $"Activity marks {e.ActivityMarks} exceed the maximum {e.ActivityMaxMarks} (student {e.StudentId}, subject {e.SubjectId}).";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>All-or-nothing: a failure part-way through (e.g. a large CSV import) saves nothing.</summary>
         public void SaveMarks(string tenantDbName, int schoolId, string enteredBy, SaveMarksRequest req)
         {
             using (var conn = _db.GetTenantConnection(tenantDbName))
             {
+                if (conn.State != ConnectionState.Open) conn.Open();
+                using (var tx = conn.BeginTransaction())
+                {
                 foreach (var entry in req.Entries)
                 {
                     conn.Execute(
@@ -230,11 +274,13 @@ namespace AscentSchools.Data.Repositories.School
                             schoolId,
                             marksObtained    = entry.IsAbsent ? 0 : entry.MarksObtained,
                             maxMarks         = entry.MaxMarks > 0 ? entry.MaxMarks : 100,
-                            activityMarks    = entry.IsAbsent ? (decimal?)null : entry.ActivityMarks,
+                            activityMarks    = entry.ActivityMarks,   // kept when absent — absent = written test only
                             activityMaxMarks = entry.ActivityMaxMarks,
                             entry.IsAbsent,
                             enteredBy,
-                        });
+                        }, tx);
+                }
+                tx.Commit();
                 }
             }
         }

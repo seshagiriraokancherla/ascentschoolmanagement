@@ -3,6 +3,81 @@ using System.Collections.Generic;
 
 namespace AscentSchools.Core.DTOs.School.Reports
 {
+    // ── Fee Outstanding report ─────────────────────────────────────────────
+    public class FeeOutstandingReportDto
+    {
+        /// <summary>Term / month columns for the term-wise view, in display order.</summary>
+        public List<FeeOutstandingColumnDto> Columns { get; set; } = new List<FeeOutstandingColumnDto>();
+        public List<FeeOutstandingRowDto>    Rows    { get; set; } = new List<FeeOutstandingRowDto>();
+    }
+
+    public class FeeOutstandingColumnDto
+    {
+        public string Key   { get; set; }   // "T{termId}" | "P{periodId}" | "X" (no term)
+        public string Label { get; set; }
+    }
+
+    public class FeeOutstandingRowDto
+    {
+        public long    StudentId    { get; set; }
+        public string  AdmissionNo  { get; set; }
+        public string  StudentName  { get; set; }
+        public int?    ClassId      { get; set; }
+        public string  ClassName    { get; set; }
+        public string  SectionName  { get; set; }
+        public string  FatherMobile { get; set; }
+        public decimal TotalFee     { get; set; }
+        public decimal Concession   { get; set; }
+        public decimal Paid         { get; set; }
+        public decimal Outstanding  { get; set; }
+        /// <summary>Outstanding per column, aligned with Columns; null = nothing due in that term.</summary>
+        public List<decimal?> TermDue { get; set; } = new List<decimal?>();
+    }
+
+    // ── Split Settlement Transfers report (Phase 157) ──────────────────────
+    public class RouteTransferReportDto
+    {
+        /// <summary>False when this school's DB has no split-settlement tables.</summary>
+        public bool Available { get; set; } = true;
+        /// <summary>One row per account (linked accounts, then the main account = RouteAccountId 0).</summary>
+        public List<RouteTransferAccountSummaryDto> Accounts { get; set; } = new List<RouteTransferAccountSummaryDto>();
+        /// <summary>One row per payment × account.</summary>
+        public List<RouteTransferReportRowDto> Rows { get; set; } = new List<RouteTransferReportRowDto>();
+        public int     Payments        { get; set; }
+        public decimal TotalCollected  { get; set; }
+        /// <summary>Razorpay charges taken from the split when the school bears them (0 in parent-pays mode).</summary>
+        public decimal RazorpayCharges { get; set; }
+    }
+
+    public class RouteTransferAccountSummaryDto
+    {
+        public int     RouteAccountId    { get; set; }   // 0 = main account (fees with no rule)
+        public string  AccountName       { get; set; }
+        public string  RazorpayAccountId { get; set; }
+        public string  BankAccountNo     { get; set; }
+        public int     Payments          { get; set; }
+        public decimal Amount            { get; set; }
+    }
+
+    public class RouteTransferReportRowDto
+    {
+        public DateTime PaymentDate       { get; set; }
+        public string   ReceiptNo         { get; set; }
+        public string   ReceiptStatus     { get; set; }
+        public string   StudentName       { get; set; }
+        public string   AdmissionNo       { get; set; }
+        public string   ClassName         { get; set; }
+        public string   SectionName       { get; set; }
+        public int      RouteAccountId    { get; set; }
+        public string   AccountName       { get; set; }
+        public string   BankAccountNo     { get; set; }
+        public string   FeeLines          { get; set; }
+        public decimal  Amount            { get; set; }
+        public decimal  OrderAmount       { get; set; }
+        public string   PaymentId         { get; set; }
+        public string   ExternalOrderId   { get; set; }
+    }
+
     public class MobileAppAdoptionRowDto
     {
         public long     StudentId     { get; set; }

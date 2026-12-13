@@ -127,7 +127,7 @@ namespace AscentSchools.API.Helpers
                         AND academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)",
+                            ORDER BY is_current DESC, academic_year_id DESC)",
                     new { schoolId, classId, sectionId }).ToList();
         }
     }

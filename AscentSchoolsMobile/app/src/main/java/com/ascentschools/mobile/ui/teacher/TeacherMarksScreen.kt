@@ -226,7 +226,7 @@ private fun MarkRow(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (hasActivity) {
                     NumberField(
-                        value = state.activity, label = "Activity", enabled = !state.absent,
+                        value = state.activity, label = "Activity",
                         onChange = onActivity, modifier = Modifier.weight(1f)
                     )
                 }
@@ -243,7 +243,7 @@ private fun MarkRow(
 private fun NumberField(
     value    : String,
     label    : String,
-    enabled  : Boolean,
+    enabled  : Boolean = true,
     onChange : (String) -> Unit,
     modifier : Modifier = Modifier
 ) {

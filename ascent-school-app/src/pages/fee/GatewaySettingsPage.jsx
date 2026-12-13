@@ -5,6 +5,7 @@ import {
 import { SaveOutlined, EyeOutlined, EyeInvisibleOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import api, { apiError } from '../../api/axiosInstance'
 import { API_BASE } from '../../store/brandingStore'
+import RouteSplitCard from './RouteSplitCard'
 
 const { Text, Paragraph } = Typography
 
@@ -121,6 +122,7 @@ export default function GatewaySettingsPage() {
   )
 
   return (
+    <>
     <Card title="Payment Gateway Settings" loading={loading}>
       <Alert
         type="info"
@@ -254,5 +256,9 @@ export default function GatewaySettingsPage() {
         collection, the {gw.label} checkout will open automatically.
       </Paragraph>
     </Card>
+
+    {/* Razorpay Route split settlement — Razorpay only; no effect until linked accounts are added. */}
+    {existing?.gatewayName === 'Razorpay' && <RouteSplitCard />}
+    </>
   )
 }

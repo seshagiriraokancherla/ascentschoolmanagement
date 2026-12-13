@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 namespace AscentSchools.Data.Repositories.School
 {
-    public class GatewayRepository
+    public partial class GatewayRepository
     {
         private readonly IConnectionFactory _db;
         public GatewayRepository(IConnectionFactory db) { _db = db; }

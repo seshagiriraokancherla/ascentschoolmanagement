@@ -2,6 +2,7 @@ using AscentSchools.Data.ConnectionFactory;
 using Dapper;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AscentSchools.Data.Repositories.Mobile
 {
@@ -230,16 +231,45 @@ namespace AscentSchools.Data.Repositories.Mobile
                     new { parentId, admissionNo, groupId });
         }
 
+        /// <summary>
+        /// Finds the existing link for a student during the verify-otp upsert. Matches, in order:
+        /// the same student_id (the UNIQUE(parent_id, student_id, group_id) key — any other match
+        /// would collide on update/insert), then the stable student_unique_id, then admission_no.
+        /// Links in excludeLinkIds were already claimed by another child in this login.
+        /// </summary>
+        public ParentChildRecord FindChildLink(int parentId, int groupId, long studentId, int? studentUniqueId,
+                                               string admissionNo, IEnumerable<int> excludeLinkIds)
+        {
+            var exclude = (excludeLinkIds ?? Enumerable.Empty<int>()).DefaultIfEmpty(0).ToArray();
+            using (var conn = _db.GetMasterConnection())
+                return conn.QueryFirstOrDefault<ParentChildRecord>(
+                    @"SELECT TOP 1 pc.link_id LinkId, pc.parent_id ParentId, pc.student_id StudentId,
+                             pc.group_id GroupId, pc.db_name DbName, pc.school_id SchoolId,
+                             pc.student_name StudentName, pc.class_name ClassName,
+                             pc.admission_no AdmissionNo, pc.is_active IsActive
+                      FROM parent_children pc
+                      WHERE pc.parent_id = @parentId AND pc.group_id = @groupId
+                        AND pc.link_id NOT IN @exclude
+                        AND (pc.student_id = @studentId
+                             OR (@studentUniqueId IS NOT NULL AND pc.student_unique_id = @studentUniqueId)
+                             OR (@admissionNo IS NOT NULL AND pc.admission_no = @admissionNo))
+                      ORDER BY CASE WHEN pc.student_id = @studentId THEN 0
+                                    WHEN @studentUniqueId IS NOT NULL AND pc.student_unique_id = @studentUniqueId THEN 1
+                                    ELSE 2 END,
+                               pc.link_id DESC",
+                    new { parentId, groupId, studentId, studentUniqueId, admissionNo, exclude });
+        }
+
         /// <summary>Refreshes student_id and display fields on an existing child link (called after promotion or first class assignment).
         /// Also (re)writes student_unique_id — the stable cross-year identifier used to accurately match this link to a
         /// student even if admission_no changes on promotion (some schools renumber); backfills any pre-existing link
         /// that predates the student_unique_id column, and self-heals a link whose student_unique_id was NULL.</summary>
-        public void UpdateChildLink(int linkId, long studentId, int? studentUniqueId, string studentName, string className)
+        public void UpdateChildLink(int linkId, long studentId, int? studentUniqueId, string studentName, string className, string admissionNo)
         {
             using (var conn = _db.GetMasterConnection())
                 conn.Execute(
-                    "UPDATE parent_children SET student_id = @studentId, student_unique_id = @studentUniqueId, student_name = @studentName, class_name = @className WHERE link_id = @linkId",
-                    new { linkId, studentId, studentUniqueId, studentName, className });
+                    "UPDATE parent_children SET student_id = @studentId, student_unique_id = @studentUniqueId, student_name = @studentName, class_name = @className, admission_no = @admissionNo WHERE link_id = @linkId",
+                    new { linkId, studentId, studentUniqueId, studentName, className, admissionNo });
         }
 
         public void CreateChildLink(int parentId, long studentId, int? studentUniqueId, int groupId, string dbName,

@@ -10,6 +10,7 @@
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <ApplicationIcon>Assets\sync.ico</ApplicationIcon>
     <Deterministic>true</Deterministic>
     <ProjectGuid>{FF34B6C7-243B-4E73-B9CC-512B26CE2EC1}</ProjectGuid>
     <IsWebBootstrapper>false</IsWebBootstrapper>

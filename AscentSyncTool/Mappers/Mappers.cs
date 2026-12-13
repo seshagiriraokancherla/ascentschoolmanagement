@@ -154,12 +154,18 @@ namespace AscentSyncTool.Mappers
                 : t;
         }
 
+        // Legacy fee type name used for every bus fee row (SAS_FeeTypes.FeeTyp).
+        public const string BusFeeTypeName = "Bus Fee";
+
         // ── Download Receipts: API receipt detail + item → legacy row ─────────
         public static LegacyFeeReceipt ToLegacyReceipt(ReceiptDetail d, ReceiptItem item)
         {
-            // Fee type label: route/hostel name for transport/hostel items, else fee type.
+            // Fee type label: transport items are written as the legacy "Bus Fee" fee type
+            // (the route goes into FeeMasterID as its legacy RouteID, resolved on insert);
+            // hostel items use the hostel name; everything else the fee type name.
+            var isBus  = string.IsNullOrWhiteSpace(item.FeeTypeName) && !string.IsNullOrWhiteSpace(item.RouteName);
             var feeTyp = !string.IsNullOrWhiteSpace(item.FeeTypeName) ? item.FeeTypeName
-                       : !string.IsNullOrWhiteSpace(item.RouteName)   ? item.RouteName
+                       : isBus                                        ? BusFeeTypeName
                        : !string.IsNullOrWhiteSpace(item.HostelName)  ? item.HostelName
                        : null;
 
@@ -171,6 +177,7 @@ namespace AscentSyncTool.Mappers
                 AcdYear        = d.AcademicYear,
                 ClassNam       = d.ClassName,
                 FeeTyp         = feeTyp,
+                RouteName      = isBus ? item.RouteName.Trim() : null,
                 PaymentTyp     = item.TermName,
                 FeeAmt         = item.NetAmount,
                 PymntTyp       = d.PaymentModeName,

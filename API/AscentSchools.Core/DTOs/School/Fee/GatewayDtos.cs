@@ -161,4 +161,102 @@ namespace AscentSchools.Core.DTOs.School.Fee
         public bool    Reconcilable   { get; set; }   // captured, amount matches, not yet Paid
         public string  Note           { get; set; }   // human-readable explanation for the UI
     }
+
+    // ── Razorpay Route — split settlement to linked accounts (Phase 156) ──────────
+
+    /// <summary>A Razorpay linked account (acc_xxx) money can be routed to.</summary>
+    public class RouteAccountDto
+    {
+        public int    RouteAccountId    { get; set; }
+        public string AccountName       { get; set; }
+        public string RazorpayAccountId { get; set; }
+        public string BankAccountNo     { get; set; }
+        public bool   IsActive          { get; set; }
+        public int    RuleCount         { get; set; }
+    }
+
+    public class SaveRouteAccountRequest
+    {
+        public string AccountName       { get; set; }
+        public string RazorpayAccountId { get; set; }
+        public string BankAccountNo     { get; set; }
+        public bool?  IsActive          { get; set; }
+    }
+
+    /// <summary>
+    /// Which linked account receives a fee line. Category: FeeType | Transport | Hostel.
+    /// FeeTypeName matches fee_types.fee_type_name (NULL = any fee type); empty ClassIds = all classes.
+    /// </summary>
+    public class RouteRuleDto
+    {
+        public int       RouteRuleId    { get; set; }
+        public string    Category       { get; set; }
+        public string    FeeTypeName    { get; set; }
+        public int       RouteAccountId { get; set; }
+        public List<int> ClassIds       { get; set; } = new List<int>();
+    }
+
+    public class SaveRouteRulesRequest
+    {
+        public List<RouteRuleDto> Rules { get; set; }
+    }
+
+    /// <summary>Who bears Razorpay's charges: "Parent" (student's parent) or "School".</summary>
+    public class SaveRouteChargesRequest
+    {
+        public string ChargesBorneBy  { get; set; }
+        public int?   DeductAccountId { get; set; }   // School only: account whose share absorbs the charges
+    }
+
+    /// <summary>Everything the Split Settlement section of the settings page needs.</summary>
+    public class RouteSettingsDto
+    {
+        public bool   Available       { get; set; }   // false = migration not run on this tenant DB
+        public string ChargesBorneBy  { get; set; } = "Parent";
+        public int?   DeductAccountId { get; set; }
+        public List<RouteAccountDto> Accounts         { get; set; } = new List<RouteAccountDto>();
+        public List<RouteRuleDto>    Rules            { get; set; } = new List<RouteRuleDto>();
+        public List<string>          FeeTypeNames     { get; set; } = new List<string>();
+        public List<string>          UnmappedFeeTypes { get; set; } = new List<string>();
+    }
+
+    /// <summary>One order's split — audit + after-capture processing.</summary>
+    public class RouteTransferDto
+    {
+        public int       RouteTransferId { get; set; }
+        public int       GatewayOrderId  { get; set; }
+        public string    ExternalOrderId { get; set; }
+        public string    Mode            { get; set; }   // Order | AfterCapture
+        public string    Status          { get; set; }   // Sent | Pending | Processing | Done | Failed
+        public string    PlanJson        { get; set; }
+        public long      UnassignedPaise { get; set; }
+        public long?     FeePaise        { get; set; }
+        public string    Error           { get; set; }
+        public decimal   Amount          { get; set; }
+        public string    PaymentId       { get; set; }
+        public string    StudentName     { get; set; }
+        public string    AdmissionNo     { get; set; }
+        public DateTime  CreatedAt       { get; set; }
+        public DateTime? UpdatedAt       { get; set; }
+    }
+
+    /// <summary>Raw row for the Split Settlement Transfers report (one per order; expanded per account by the API).</summary>
+    public class RouteTransferReportRow
+    {
+        public int       GatewayOrderId  { get; set; }
+        public string    Mode            { get; set; }
+        public string    PlanJson        { get; set; }
+        public long      UnassignedPaise { get; set; }
+        public long?     FeePaise        { get; set; }
+        public decimal   OrderAmount     { get; set; }
+        public string    ExternalOrderId { get; set; }
+        public string    PaymentId       { get; set; }
+        public string    ReceiptNo       { get; set; }
+        public DateTime  PaymentDate     { get; set; }
+        public string    ReceiptStatus   { get; set; }
+        public string    StudentName     { get; set; }
+        public string    AdmissionNo     { get; set; }
+        public string    ClassName       { get; set; }
+        public string    SectionName     { get; set; }
+    }
 }

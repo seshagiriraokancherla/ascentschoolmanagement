@@ -419,11 +419,20 @@ namespace AscentSchools.API.Controllers.Mobile
                 return Fail(HttpStatusCode.Unauthorized, "Account is deactivated.");
 
             // Upsert each child link by admission_no — handles first login, class changes, and post-promotion student_id changes
+            // Match by student_id, then student_unique_id, then admission_no. Matching on admission_no
+            // alone inserted a duplicate (parent, student_id, group) row when the stored link's
+            // admission_no differed from the student row picked now.
+            var claimedLinks = new List<int>();
             foreach (var student in students)
             {
-                var existing = _parentAuth.GetChildLinkByAdmissionNo(parentId, student.AdmissionNo, tenant.GroupId);
+                var existing = _parentAuth.FindChildLink(parentId, tenant.GroupId, student.StudentId,
+                    student.StudentUniqueId, student.AdmissionNo, claimedLinks);
                 if (existing != null)
-                    _parentAuth.UpdateChildLink(existing.LinkId, student.StudentId, student.StudentUniqueId, student.StudentName, student.ClassName);
+                {
+                    claimedLinks.Add(existing.LinkId);
+                    _parentAuth.UpdateChildLink(existing.LinkId, student.StudentId, student.StudentUniqueId,
+                        student.StudentName, student.ClassName, student.AdmissionNo);
+                }
                 else
                     _parentAuth.CreateChildLink(parentId, student.StudentId, student.StudentUniqueId, tenant.GroupId,
                         tenant.DbName, schoolId, student.StudentName, student.ClassName, student.AdmissionNo);

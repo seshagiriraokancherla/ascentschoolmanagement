@@ -409,7 +409,7 @@ class TeacherViewModel(private val repo: TeacherRepository) : ViewModel() {
                             studentId   = s.studentId,
                             studentName = s.studentName,
                             admissionNo = s.admissionNo,
-                            marks       = s.marksObtained?.let { fmt(it) } ?: "",
+                            marks       = if (s.isAbsent) "" else s.marksObtained?.let { fmt(it) } ?: "",
                             activity    = s.activityMarks?.let { fmt(it) } ?: "",
                             absent      = s.isAbsent
                         )
@@ -436,7 +436,8 @@ class TeacherViewModel(private val repo: TeacherRepository) : ViewModel() {
         _markStudents.value = _markStudents.value.map {
             if (it.studentId == studentId) {
                 val a = !it.absent
-                if (a) it.copy(absent = true, marks = "", activity = "") else it.copy(absent = false)
+                // Absent = absent for the written test only: keep the internal (activity) marks.
+                if (a) it.copy(absent = true, marks = "") else it.copy(absent = false)
             } else it
         }
     }
@@ -452,7 +453,7 @@ class TeacherViewModel(private val repo: TeacherRepository) : ViewModel() {
             else TeacherMarkEntry(
                 studentId     = s.studentId,
                 marksObtained = if (s.absent) 0.0 else s.marks.toDoubleOrNull() ?: 0.0,
-                activityMarks = if (s.absent || !header.hasActivity || !hasAct) null else s.activity.toDoubleOrNull(),
+                activityMarks = if (!header.hasActivity || !hasAct) null else s.activity.toDoubleOrNull(),
                 isAbsent      = s.absent
             )
         }

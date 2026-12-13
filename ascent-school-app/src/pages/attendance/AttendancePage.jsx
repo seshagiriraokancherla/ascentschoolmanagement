@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { apiError } from '../../api/axiosInstance'
+import MonthlyAttendanceEntry from './MonthlyAttendanceEntry'
 
 const { Title, Text } = Typography
 
@@ -409,6 +410,11 @@ export default function AttendancePage() {
                 )}
               </>
             ),
+          },
+          {
+            key:   'monthly',
+            label: 'Monthly Entry',
+            children: <MonthlyAttendanceEntry />,
           },
           {
             key:   'summary',

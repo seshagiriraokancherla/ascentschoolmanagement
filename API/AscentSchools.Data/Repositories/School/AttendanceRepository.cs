@@ -47,7 +47,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND s.academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)
+                            ORDER BY is_current DESC, academic_year_id DESC)
                       ORDER BY sec.section_name, s.student_name",
                     new { classId, sectionId, schoolId }).ToList();
 
@@ -62,7 +62,7 @@ namespace AscentSchools.Data.Repositories.School
                               AND academic_year_id = (
                                   SELECT TOP 1 academic_year_id FROM academic_years
                                   WHERE school_id = @schoolId AND status = 'Active'
-                                  ORDER BY academic_year_id DESC)
+                                  ORDER BY is_current DESC, academic_year_id DESC)
                         )",
                     new { schoolId, date, classId, sectionId })
                     .ToDictionary(a => a.StudentId);
@@ -126,6 +126,159 @@ namespace AscentSchools.Data.Repositories.School
             }
         }
 
+        // ── Monthly entry grid (Attendance → Monthly Entry) ───────────────────
+        // Current-year active students of the section, every stored status in the
+        // month, and the days covered by a Holiday calendar event.
+        public MonthAttendanceDto GetMonthAttendance(
+            string tenantDbName, int schoolId, int classId, int sectionId, int month, int year, string today)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+            {
+                var meta = conn.QueryFirstOrDefault<MonthMeta>(
+                    @"SELECT c.class_name ClassName, sec.section_name SectionName
+                      FROM classes c
+                      JOIN sections sec ON sec.section_id = @sectionId
+                      WHERE c.class_id = @classId",
+                    new { classId, sectionId });
+
+                var students = conn.Query<MonthAttendanceStudentDto>(
+                    @"SELECT student_id StudentId, admission_no AdmissionNo, student_name StudentName
+                      FROM students
+                      WHERE class_id = @classId AND section_id = @sectionId
+                        AND school_id = @schoolId AND status IN ('Active','Y')
+                        AND academic_year_id = (
+                            SELECT TOP 1 academic_year_id FROM academic_years
+                            WHERE school_id = @schoolId AND status = 'Active'
+                            ORDER BY is_current DESC, academic_year_id DESC)
+                      ORDER BY student_name",
+                    new { classId, sectionId, schoolId }).ToList();
+
+                var first = new DateTime(year, month, 1);
+                var last  = first.AddMonths(1).AddDays(-1);
+
+                var records = students.Count == 0
+                    ? Enumerable.Empty<MonthRecord>().ToLookup(r => r.StudentId)
+                    : conn.Query<MonthRecord>(
+                        @"SELECT student_id StudentId, DAY(attendance_date) DayNo, status Status
+                          FROM student_attendance
+                          WHERE school_id = @schoolId
+                            AND attendance_date BETWEEN @first AND @last
+                            AND student_id IN @ids",
+                        new { schoolId, first, last, ids = students.Select(x => x.StudentId).ToList() })
+                      .ToLookup(r => r.StudentId);
+
+                foreach (var st in students)
+                {
+                    st.Days = new Dictionary<int, string>();
+                    foreach (var r in records[st.StudentId]) st.Days[r.DayNo] = r.Status;
+                }
+
+                var holidayDays = new List<int>();
+                var hasCalendar = conn.ExecuteScalar<int?>("SELECT OBJECT_ID('calendar_events')") != null;
+                if (hasCalendar)
+                {
+                    var ranges = conn.Query<HolidayRange>(
+                        @"SELECT start_date StartDate, end_date EndDate
+                          FROM calendar_events
+                          WHERE school_id = @schoolId AND status = 'Active' AND category = 'Holiday'
+                            AND start_date <= @last AND end_date >= @first",
+                        new { schoolId, first, last });
+                    foreach (var r in ranges)
+                    {
+                        var from = r.StartDate < first ? first : r.StartDate.Date;
+                        var to   = (r.EndDate ?? r.StartDate) > last ? last : (r.EndDate ?? r.StartDate).Date;
+                        for (var d = from; d <= to; d = d.AddDays(1))
+                            if (!holidayDays.Contains(d.Day)) holidayDays.Add(d.Day);
+                    }
+                    holidayDays.Sort();
+                }
+
+                return new MonthAttendanceDto
+                {
+                    Month = month, Year = year,
+                    DaysInMonth = DateTime.DaysInMonth(year, month),
+                    ClassName   = meta?.ClassName,
+                    SectionName = meta?.SectionName,
+                    Today       = today,
+                    HolidayDays = holidayDays,
+                    Students    = students,
+                };
+            }
+        }
+
+        // Student ids of the section (current year, active) — used to validate a monthly save.
+        public HashSet<long> GetSectionStudentIds(string tenantDbName, int schoolId, int classId, int sectionId)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+                return new HashSet<long>(conn.Query<long>(
+                    @"SELECT student_id FROM students
+                      WHERE class_id = @classId AND section_id = @sectionId
+                        AND school_id = @schoolId AND status IN ('Active','Y')
+                        AND academic_year_id = (
+                            SELECT TOP 1 academic_year_id FROM academic_years
+                            WHERE school_id = @schoolId AND status = 'Active'
+                            ORDER BY is_current DESC, academic_year_id DESC)",
+                    new { classId, sectionId, schoolId }));
+        }
+
+        // Saves a month of entries in ONE transaction: rows go into a temp table in
+        // batches (≤ 500 rows → 1500 parameters, under SQL Server's 2100 limit), then a
+        // single MERGE inserts new marks and updates existing ones.
+        public int SaveMonthAttendance(string tenantDbName, int schoolId, string markedBy,
+                                       int month, int year, IList<MonthAttendanceEntryDto> entries)
+        {
+            using (var conn = _db.GetTenantConnection(tenantDbName))
+            {
+                if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+                using (var tx = conn.BeginTransaction())
+                {
+                    conn.Execute(
+                        @"CREATE TABLE #month_att (student_id BIGINT NOT NULL, attendance_date DATE NOT NULL,
+                                                   status VARCHAR(10) NOT NULL)", transaction: tx);
+
+                    const int batch = 500;
+                    for (int i = 0; i < entries.Count; i += batch)
+                    {
+                        var chunk = entries.Skip(i).Take(batch).ToList();
+                        var p = new DynamicParameters();
+                        var values = new List<string>();
+                        for (int k = 0; k < chunk.Count; k++)
+                        {
+                            values.Add($"(@s{k}, @d{k}, @t{k})");
+                            p.Add($"s{k}", chunk[k].StudentId);
+                            p.Add($"d{k}", new DateTime(year, month, chunk[k].Day));
+                            p.Add($"t{k}", chunk[k].Status);
+                        }
+                        conn.Execute("INSERT INTO #month_att (student_id, attendance_date, status) VALUES "
+                                     + string.Join(",", values), p, tx);
+                    }
+
+                    var count = conn.Execute(
+                        @"MERGE student_attendance AS target
+                          USING #month_att AS source
+                          ON  target.student_id      = source.student_id
+                          AND target.attendance_date = source.attendance_date
+                          AND target.school_id       = @schoolId
+                          WHEN MATCHED THEN
+                              UPDATE SET status = source.status, marked_by = @markedBy,
+                                         marked_at = CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME)
+                          WHEN NOT MATCHED THEN
+                              INSERT (student_id, attendance_date, status, school_id, marked_by, marked_at)
+                              VALUES (source.student_id, source.attendance_date, source.status, @schoolId, @markedBy,
+                                      CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME));
+                          DROP TABLE #month_att;",
+                        new { schoolId, markedBy }, tx);
+
+                    tx.Commit();
+                    return count;
+                }
+            }
+        }
+
+        private class MonthMeta    { public string ClassName { get; set; } public string SectionName { get; set; } }
+        private class MonthRecord  { public long StudentId { get; set; } public int DayNo { get; set; } public string Status { get; set; } }
+        private class HolidayRange { public DateTime StartDate { get; set; } public DateTime? EndDate { get; set; } }
+
         // ── Delete attendance for a class+section on a date ───────────────────
         // Hard-deletes the rows for current-academic-year students of that class+section
         // (same scoping the mark grid uses, so prior-year stray rows aren't touched).
@@ -146,7 +299,7 @@ namespace AscentSchools.Data.Repositories.School
                               AND academic_year_id = (
                                   SELECT TOP 1 academic_year_id FROM academic_years
                                   WHERE school_id = @schoolId AND status = 'Active'
-                                  ORDER BY academic_year_id DESC)
+                                  ORDER BY is_current DESC, academic_year_id DESC)
                         )",
                     new { schoolId, date, classId, sectionId });
             }
@@ -178,7 +331,7 @@ namespace AscentSchools.Data.Repositories.School
                         AND s.academic_year_id = (
                             SELECT TOP 1 academic_year_id FROM academic_years
                             WHERE school_id = @schoolId AND status = 'Active'
-                            ORDER BY academic_year_id DESC)
+                            ORDER BY is_current DESC, academic_year_id DESC)
                       GROUP BY s.student_id, s.student_name, s.admission_no
                       ORDER BY s.student_name",
                     new { schoolId, classId, sectionId, month, year });

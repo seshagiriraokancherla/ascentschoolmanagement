@@ -82,7 +82,7 @@ namespace AscentSchools.Data.Repositories.School
                 return conn.ExecuteScalar<string>(
                     @"SELECT TOP 1 academic_year FROM academic_years
                       WHERE school_id = @schoolId AND status = 'Active'
-                      ORDER BY academic_year_id DESC",
+                      ORDER BY is_current DESC, academic_year_id DESC",
                     new { schoolId });
         }
     }

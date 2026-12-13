@@ -4,6 +4,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- School morning wake-up call (Phase 163): exact alarm (user-granted on Android 14+;
+         falls back to an inexact alarm without it) and re-arming after a reboot. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- allowBackup is off deliberately. A restored session belongs to a different device,
          which device binding (one device per parent) rejects anyway, and restoring prefs
@@ -40,6 +44,30 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- School morning wake-up call (Phase 163) -->
+        <receiver
+            android:name=".wakeup.WakeupAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".wakeup.WakeupRescheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <!-- Android 7-9 only: shares the downloaded wake-up sound with the system notification player. -->
+        <provider
+            android:name=".wakeup.WakeupFileProvider"
+            android:authorities="${applicationId}.wakeupfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wakeup_paths" />
+        </provider>
 
         <!-- Default channel for background (system-tray) notifications -->
         <meta-data

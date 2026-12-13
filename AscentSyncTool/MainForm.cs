@@ -15,7 +15,7 @@ namespace AscentSyncTool
 {
     public class MainForm : Form
     {
-        public const string Version = "1.6";
+        public const string Version = "1.7";
 
         private readonly LegacyDb _legacy = new LegacyDb();
 
@@ -44,6 +44,7 @@ namespace AscentSyncTool
         public MainForm()
         {
             Text = "Ascent Sync Tool  v" + Version;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Width = 1000;
             Height = 640;
             StartPosition = FormStartPosition.CenterScreen;

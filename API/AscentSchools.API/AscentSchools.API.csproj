@@ -217,6 +217,8 @@
     <Compile Include="Controllers\School\HomeworkController.cs" />
     <Compile Include="Controllers\School\AnnouncementsController.cs" />
     <Compile Include="Controllers\School\CalendarController.cs" />
+    <Compile Include="Controllers\School\WakeupCallController.cs" />
+    <Compile Include="Controllers\School\StudentLookupsController.cs" />
     <Compile Include="Controllers\School\ClassSubjectsController.cs" />
     <Compile Include="Controllers\School\MarksGradeMasterController.cs" />
     <Compile Include="Controllers\School\ClassTeachersController.cs" />
@@ -238,6 +240,10 @@
     <Compile Include="Helpers\GatewayServiceFactory.cs" />
     <Compile Include="Helpers\EasebuzzGatewayService.cs" />
     <Compile Include="Helpers\GatewayReceiptHelper.cs" />
+    <Compile Include="Helpers\RouteSplitHelper.cs" />
+    <Compile Include="Helpers\EnquiryGuard.cs" />
+    <Compile Include="Controllers\School\PublicEnquiryController.cs" />
+    <Compile Include="Controllers\School\SchoolEnquiriesController.cs" />
     <Compile Include="Helpers\SmsHelper.cs" />
     <Compile Include="Helpers\R2Service.cs" />
     <Compile Include="Helpers\FcmPushService.cs" />

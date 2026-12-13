@@ -197,6 +197,7 @@ namespace AscentSyncTool.Data
         // ── Download: insert one legacy receipt line-item row ─────────────────
         // FeeMasterID and FeeID are resolved from the legacy master tables by name:
         //   FeeMasterID ← SAS_FeeMaster   (ClassNam + NofPayments[=term] + FeeTyp + AcdYear, Stat 'A')
+        //                 bus rows (FeeTyp 'Bus Fee'): SAS_BusRoutes.RouteID by route name (active first)
         //   FeeID       ← SAS_FeeTypes     (FeeTyp, Status 'A')
         public void InsertReceipt(LegacyFeeReceipt r)
         {
@@ -213,9 +214,13 @@ namespace AscentSyncTool.Data
                       VALUES
                         (@FeeReciptID, @FeeDat, @RefNo, @StuAdmnNo, @FeeTyp, @FeeAmt,
                          @RemarksDet, @PaymentTyp, @ClassNam, @AcdYear, @FeeReceiptStat,
-                         (SELECT TOP 1 FeeMasterID FROM SAS_FeeMaster
-                            WHERE ClassNam = @ClassNam AND NofPayments = @PaymentTyp
-                              AND FeeTyp = @FeeTyp AND FeeMasterStat = 'A' AND AcdYear = @AcdYear),
+                         CASE WHEN @RouteName IS NOT NULL
+                              THEN (SELECT TOP 1 RouteID FROM SAS_BusRoutes
+                                      WHERE LTRIM(RTRIM(RouteNam)) = @RouteName
+                                      ORDER BY CASE WHEN RouteStatus = 'A' THEN 0 ELSE 1 END)
+                              ELSE (SELECT TOP 1 FeeMasterID FROM SAS_FeeMaster
+                                      WHERE ClassNam = @ClassNam AND NofPayments = @PaymentTyp
+                                        AND FeeTyp = @FeeTyp AND FeeMasterStat = 'A' AND AcdYear = @AcdYear) END,
                          (SELECT TOP 1 FeeTypID FROM SAS_FeeTypes
                             WHERE FeeTyp = @FeeTyp AND FeeTypStatus = 'A'),
                          (SELECT TOP 1 BranchID FROM SAS_LicenceDet),

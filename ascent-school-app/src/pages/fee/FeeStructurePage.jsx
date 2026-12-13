@@ -8,11 +8,15 @@ import api, { apiError } from '../../api/axiosInstance'
 
 const { Text } = Typography
 
+// Fee structures are entered per admission type (New / Old). "All / Not Set" rows (no admission
+// type — charged to EVERY student on top of their New/Old rows) can no longer be created here; the
+// option only appears for a class that still has such rows, so that old data stays editable.
 const ADMISSION_TYPE_OPTIONS = [
-  { value: '',    label: 'All / Not Set' },
   { value: 'New', label: 'New Students' },
   { value: 'Old', label: 'Old Students' },
 ]
+const ALL_NOT_SET_OPTION = { value: '', label: 'All / Not Set (existing data)' }
+const sliceLabel = (s) => (s ? s : 'All / Not Set')
 
 export default function FeeStructurePage() {
   const { message } = AntApp.useApp()
@@ -30,7 +34,7 @@ export default function FeeStructurePage() {
     academicYearId: null,
     classId:        null,
     feeCategoryId:  null,
-    admissionType:  '',
+    admissionType:  'New',
   })
 
   // Payment type — detected from loaded data or set by user
@@ -41,6 +45,24 @@ export default function FeeStructurePage() {
   const [loaded,    setLoaded]    = useState(false)
   const [loading,   setLoading]   = useState(false)
   const [saving,    setSaving]    = useState(false)
+  // Admission-type slices that exist for this class but aren't the selected one (shown as a warning)
+  const [otherSlices, setOtherSlices] = useState([])
+  // Admission-type values found in data that aren't New/Old (e.g. migrated legacy codes)
+  const [extraTypes,  setExtraTypes]  = useState([])
+  // True when the loaded class/category/year still has "All / Not Set" rows
+  const [hasUnscoped, setHasUnscoped] = useState(false)
+
+  // Class / category / year changed: the slices found for the previous selection no longer apply.
+  function resetSelection(patch) {
+    setFilters((f) => ({
+      ...f, ...patch,
+      admissionType: f.admissionType === '' ? 'New' : f.admissionType,
+    }))
+    setLoaded(false)
+    setAmountMap({})
+    setOtherSlices([])
+    setHasUnscoped(false)
+  }
 
   useEffect(() => {
     Promise.all([
@@ -85,15 +107,14 @@ export default function FeeStructurePage() {
   }
 
   function onYearChange(val) {
-    setFilters((f) => ({ ...f, academicYearId: val }))
+    resetSelection({ academicYearId: val })
     loadTerms(val)
     loadFeePeriods(val)
-    setLoaded(false)
-    setAmountMap({})
   }
 
-  const loadStructure = async () => {
-    const { academicYearId, classId, feeCategoryId, admissionType } = filters
+  // `override` lets "switch to admission type X" load immediately, before the state update lands.
+  const loadStructure = async (override = {}) => {
+    const { academicYearId, classId, feeCategoryId, admissionType } = { ...filters, ...override }
     if (!academicYearId || !classId || !feeCategoryId) {
       message.warning('Select academic year, class and fee category first.')
       return
@@ -101,12 +122,20 @@ export default function FeeStructurePage() {
     setLoading(true)
     setLoaded(false)
     try {
-      const params = new URLSearchParams({
-        classId, feeCategoryId, academicYearId,
-        ...(admissionType ? { admissionType } : {}),
-      })
+      // Always fetch every admission-type slice (no admissionType = all), then show only the selected
+      // one — Save replaces exactly that slice. Knowing the other slices lets us warn about them and
+      // offer "All / Not Set" only when such rows actually exist.
+      const params = new URLSearchParams({ classId, feeCategoryId, academicYearId })
       const res  = await api.get(`/school/fees/structure?${params}`)
-      const items = res.data?.data || []
+      const all  = res.data?.data || []
+
+      const sliceOf = (i) => (i.admissionType || '').trim()
+      const slices  = [...new Set(all.map(sliceOf))]
+      const items   = all.filter((i) => sliceOf(i) === (admissionType || ''))
+      setHasUnscoped(slices.includes(''))
+      setOtherSlices(slices.filter((s) => s !== (admissionType || '')))
+      setExtraTypes((prev) => [...new Set([...prev, ...slices.filter(Boolean)])]
+        .filter((v) => !ADMISSION_TYPE_OPTIONS.some((o) => o.value === v)))
 
       // Detect payment type from loaded data
       const detectedType = items.find((i) => i.paymentType === 'Monthly')
@@ -123,6 +152,8 @@ export default function FeeStructurePage() {
       })
       setAmountMap(map)
       setLoaded(true)
+    } catch (e) {
+      message.error(apiError(e, 'Failed to load fee structure.'))
     } finally {
       setLoading(false)
     }
@@ -172,6 +203,8 @@ export default function FeeStructurePage() {
         Items:          items,
       })
       message.success('Fee structure saved.')
+      // Re-read from the server so the grid shows exactly what is stored now.
+      await loadStructure()
     } catch (e) {
       message.error(apiError(e, 'Failed to save fee structure.'))
     } finally {
@@ -290,7 +323,7 @@ export default function FeeStructurePage() {
             placeholder="Class"
             options={classes.map((c) => ({ value: c.classId, label: c.className }))}
             value={filters.classId}
-            onChange={(v) => { setFilters((f) => ({ ...f, classId: v })); setLoaded(false); setAmountMap({}) }}
+            onChange={(v) => resetSelection({ classId: v })}
           />
         </Col>
         <Col flex="200px">
@@ -299,20 +332,24 @@ export default function FeeStructurePage() {
             placeholder="Fee Category"
             options={feeCategories.map((c) => ({ value: c.feeCategoryId, label: c.categoryName }))}
             value={filters.feeCategoryId}
-            onChange={(v) => { setFilters((f) => ({ ...f, feeCategoryId: v })); setLoaded(false); setAmountMap({}) }}
+            onChange={(v) => resetSelection({ feeCategoryId: v })}
           />
         </Col>
         <Col flex="160px">
           <Select
             style={{ width: '100%' }}
             placeholder="Admission Type"
-            options={ADMISSION_TYPE_OPTIONS}
+            options={[
+              ...ADMISSION_TYPE_OPTIONS,
+              ...extraTypes.map((v) => ({ value: v, label: `${v} (from old data)` })),
+              ...(hasUnscoped || filters.admissionType === '' ? [ALL_NOT_SET_OPTION] : []),
+            ]}
             value={filters.admissionType}
-            onChange={(v) => { setFilters((f) => ({ ...f, admissionType: v })); setLoaded(false); setAmountMap({}) }}
+            onChange={(v) => { setFilters((f) => ({ ...f, admissionType: v })); setLoaded(false); setAmountMap({}); setOtherSlices([]) }}
           />
         </Col>
         <Col>
-          <Button icon={<SearchOutlined />} onClick={loadStructure} loading={loading}>
+          <Button icon={<SearchOutlined />} onClick={() => loadStructure()} loading={loading}>
             Load
           </Button>
         </Col>
@@ -349,6 +386,35 @@ export default function FeeStructurePage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
+        />
+      )}
+
+      {loaded && hasUnscoped && otherSlices.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={filters.admissionType === ''
+            ? `This class also has fee amounts saved for admission type: ${otherSlices.map(sliceLabel).join(', ')}`
+            : 'This class also has fee amounts saved under “All / Not Set”'}
+          description={
+            <>
+              <div>
+                Those amounts are not shown in this grid and are not changed by saving it. To edit them, switch
+                to that admission type:{' '}
+                {otherSlices.map((s) => (
+                  <Button key={s} size="small" style={{ marginRight: 6 }}
+                          onClick={() => { setFilters((f) => ({ ...f, admissionType: s })); loadStructure({ admissionType: s }) }}>
+                    {sliceLabel(s)}
+                  </Button>
+                ))}
+              </div>
+              <div style={{ marginTop: 6 }}>
+                Amounts saved here under “All / Not Set” are charged to <b>every</b> student in addition to their
+                admission-type amounts — a fee entered in both places is charged twice.
+              </div>
+            </>
+          }
         />
       )}
 

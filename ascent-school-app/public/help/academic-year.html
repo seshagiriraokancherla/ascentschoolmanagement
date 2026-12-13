@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help – Next Academic Year</title>
+<style>
+  :root {
+    --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f6f7fb; --card: #ffffff;
+    --brand: #1f3f7a; --brand-soft: #e8eefa; --ok: #157347; --ok-soft: #e6f4ea;
+    --warn: #9a5b00; --warn-soft: #fff4de; --bad: #b42318; --bad-soft: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--brand); color: #fff; padding: 28px 16px; }
+  header .wrap, main { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header p { margin: 0; opacity: .9; }
+  main { padding: 20px 16px 60px; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; }
+  nav.toc h2 { margin: 0 0 8px; font-size: 16px; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc a { color: var(--brand); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; margin-bottom: 18px; }
+  section h2 { margin: 0 0 4px; font-size: 20px; color: var(--brand); }
+  section .when { color: var(--muted); margin: 0 0 12px; }
+  h3 { font-size: 16px; margin: 18px 0 6px; }
+  ol.steps { padding-left: 22px; margin: 6px 0; }
+  ol.steps li { margin: 6px 0; }
+  .path { display: inline-block; background: var(--brand-soft); color: var(--brand); border-radius: 6px; padding: 0 7px; font-weight: 600; white-space: nowrap; }
+  .btn { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; background: #fafafa; font-weight: 600; white-space: nowrap; }
+  .note, .tip, .warn { border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+  .tip  { background: var(--ok-soft);   border-left: 4px solid var(--ok); }
+  .note { background: var(--brand-soft); border-left: 4px solid var(--brand); }
+  .warn { background: var(--warn-soft); border-left: 4px solid var(--warn); }
+  .bad  { background: var(--bad-soft);  border-left: 4px solid var(--bad); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f3f4f6; }
+  .tag { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 700; }
+  .t-cur { background: var(--ok-soft); color: var(--ok); }
+  .t-act { background: var(--brand-soft); color: var(--brand); }
+  .t-ina { background: #eee; color: #555; }
+  .timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0; }
+  .timeline div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #fcfcfd; }
+  .timeline b { display: block; color: var(--brand); }
+  .table-wrap { overflow-x: auto; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 10px 16px 30px; }
+  .print { float: right; background: #fff; color: var(--brand); border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+  @media (max-width: 700px) {
+    nav.toc ol { columns: 1; }
+    .timeline { grid-template-columns: 1fr 1fr; }
+    header h1 { font-size: 21px; }
+  }
+  @media print {
+    body { background: #fff; }
+    header { background: #fff; color: var(--ink); border-bottom: 2px solid var(--brand); }
+    .print, nav.toc { display: none; }
+    section { break-inside: avoid; border: 0; padding: 6px 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <button class="print" onclick="window.print()">Print</button>
+    <h1>Next Academic Year: Admissions &amp; Fee Collection</h1>
+    <p>How to take admissions and collect fees for the next academic year while the current year is still running.</p>
+  </div>
+</header>
+
+<main>
+  <nav class="toc">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#basics">How academic years work</a></li>
+      <li><a href="#timeline">The yearly timeline</a></li>
+      <li><a href="#s1">Create the next academic year</a></li>
+      <li><a href="#s2">Set up next year's fees</a></li>
+      <li><a href="#s3">New admission for next year</a></li>
+      <li><a href="#s4">Existing student pays next year's fee</a></li>
+      <li><a href="#s5">Parents paying from the app / portal</a></li>
+      <li><a href="#s6">Concession for next year</a></li>
+      <li><a href="#s7">Transport &amp; hostel for next year</a></li>
+      <li><a href="#s8">Detained / failed students</a></li>
+      <li><a href="#s9">Student leaves after paying next year's fee</a></li>
+      <li><a href="#s10">Starting the new year (change of year)</a></li>
+      <li><a href="#s11">Collecting old dues after the change</a></li>
+      <li><a href="#s12">Closing an old year</a></li>
+      <li><a href="#s13">Reports for each year</a></li>
+      <li><a href="#faq">Problems &amp; answers</a></li>
+    </ol>
+  </nav>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="basics">
+    <h2>1. How academic years work</h2>
+    <p class="when">Read this first. Everything else depends on these two settings.</p>
+    <p>Every academic year in <span class="path">Master Data → Academic Years</span> has two separate settings:</p>
+    <div class="table-wrap">
+    <table>
+      <tr><th>Setting</th><th>What it means</th><th>What it controls</th></tr>
+      <tr>
+        <td><span class="tag t-cur">Current</span><br>(only one year)</td>
+        <td>The year the school is <b>running today</b>.</td>
+        <td>Attendance, homework, marks entry, timetable, dashboard, SMS, announcements and everything parents see in the mobile app except fees.</td>
+      </tr>
+      <tr>
+        <td><span class="tag t-act">Active</span> /
+            <span class="tag t-ina">Inactive</span><br>(any number of years)</td>
+        <td>Whether the year is <b>open</b> for admissions and fee collection.</td>
+        <td>Fee collection screens, the parent app's Fees screen, parent portal, year drop-downs, fee reports.</td>
+      </tr>
+    </table>
+    </div>
+    <div class="tip">
+      <b>The rule to remember:</b> from November to May, keep <b>both</b> years <span class="tag t-act">Active</span>,
+      but keep the <b>running year</b> as <span class="tag t-cur">Current</span>.
+      Change <span class="tag t-cur">Current</span> to the new year only when the new year actually starts (June).
+    </div>
+    <div class="bad">
+      <b>Never make the running year Inactive to "move" to the next year.</b>
+      An Inactive year disappears from fee screens, the parent app and the parent portal, so parents
+      can no longer see or pay its dues.
+    </div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="timeline">
+    <h2>2. The yearly timeline</h2>
+    <p class="when">Example: the running year is 2026-27 and the next year is 2027-28.</p>
+    <div class="timeline">
+      <div><b>Oct – Nov</b>Create 2027-28 (Active, not Current). Set up its terms and fees.</div>
+      <div><b>Nov – May</b>Take new admissions for 2027-28. Promote existing students early if they pay next year's fee now.</div>
+      <div><b>June</b>Set 2027-28 as <span class="tag t-cur">Current</span>. 2026-27 stays Active for pending dues.</div>
+      <div><b>Later</b>When 2026-27 dues are cleared, make 2026-27 Inactive.</div>
+    </div>
+    <div class="table-wrap">
+    <table>
+      <tr><th>Period</th><th>2026-27</th><th>2027-28</th></tr>
+      <tr><td>Until October</td><td><span class="tag t-cur">Current</span> <span class="tag t-act">Active</span></td><td>(not created)</td></tr>
+      <tr><td>November – May</td><td><span class="tag t-cur">Current</span> <span class="tag t-act">Active</span></td><td><span class="tag t-act">Active</span></td></tr>
+      <tr><td>June onwards</td><td><span class="tag t-act">Active</span></td><td><span class="tag t-cur">Current</span> <span class="tag t-act">Active</span></td></tr>
+      <tr><td>After old dues are cleared</td><td><span class="tag t-ina">Inactive</span></td><td><span class="tag t-cur">Current</span> <span class="tag t-act">Active</span></td></tr>
+    </table>
+    </div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s1">
+    <h2>3. Create the next academic year</h2>
+    <p class="when">When: a few weeks before admissions open (usually October / November).</p>
+    <ol class="steps">
+      <li>Open <span class="path">Master Data → Academic Years</span>.</li>
+      <li>Click <span class="btn">Add Academic Year</span>.</li>
+      <li>Enter the year in <b>the same format as your existing years</b> (for example <code>2027-28</code> if the current one is <code>2026-27</code>).</li>
+      <li>Set Start Month and End Month (for example June to May).</li>
+      <li>Status: <b>Active</b>. New Admissions: <b>Enabled</b> (this lets you register new students into this year).</li>
+      <li>Save. <b>Do not</b> click <span class="btn">Set as Current</span> yet.</li>
+      <li>Check the list: the running year must still show the <span class="tag t-cur">Current</span> tag.</li>
+    </ol>
+    <div class="note">Classes and sections are shared by all years, so you don't need to create them again.
+      Only add a class or section if it is new for next year.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s2">
+    <h2>4. Set up next year's fees</h2>
+    <p class="when">When: right after creating the year, before collecting any next-year fee.</p>
+    <p>Terms, fee types and fee amounts are kept separately for each year. Set them up for the new year in this order:</p>
+    <ol class="steps">
+      <li><span class="path">Master Data → Terms</span>: add the terms (Term 1, Term 2 …) and choose the new academic year.</li>
+      <li>If you collect monthly fees, go to <span class="path">Master Data → Fee Periods</span>, choose the new year and add the months.</li>
+      <li><span class="path">Master Data → Fee Types</span>: add the fee types (Tuition Fee, Admission Fee …) for the new year.
+          Keep the <b>description</b> words the same as before (for example “Admission”, “Transport”), because they decide which collection screen a fee appears on.</li>
+      <li><span class="path">Fees → Fee Structure</span>: choose the new year, then each class, fee category and admission type (New / Old). Enter the amounts and save.
+          <br>For many classes at once, use <span class="path">Fees → Bulk Import Structure</span> with a CSV file.</li>
+      <li>Transport: <span class="path">Transport → Bus Fee Structure</span>, choose each route and the new year, then enter the term amounts.</li>
+      <li>Hostel: <span class="path">Hostel → Fee Structure</span>, choose each hostel and the new year, then enter the amounts.</li>
+    </ol>
+    <div class="warn">If a class has no fee structure for the new year, its students and parents will see <b>nothing to pay</b> for that year. Check every class.</div>
+    <div class="tip">Fee amounts for <b>New</b> admissions (joining next year) and <b>Old</b> students (promoted) can be different. Set both if your school charges them differently.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s3">
+    <h2>5. New admission for next year</h2>
+    <p class="when">When: a new child joins the school for next year (November to May).</p>
+    <h3>Register the student</h3>
+    <ol class="steps">
+      <li><span class="path">Students → Student List</span> → <span class="btn">Register Student</span>.</li>
+      <li>In <b>Academic Year</b>, choose the <b>next year</b> (for example 2027-28) — not the running year.
+          Only years with <b>New Admissions = Enabled</b> are listed here.</li>
+      <li>Choose the class the child will study in next year (for example LKG), section, and <b>Join Type = New</b>.</li>
+      <li>Fill father's mobile number correctly. It is used for the parent app login.</li>
+      <li>Save.</li>
+    </ol>
+    <h3>Collect the fee</h3>
+    <ol class="steps">
+      <li>Open <span class="path">Fees → Admission Fee</span> (for admission fee) or <span class="path">Fees → School Fee</span> (for term fees).</li>
+      <li>Search the student. The 2027-28 year appears with its fees.</li>
+      <li>Select the items, choose the payment mode and collect. The receipt is made for 2027-28.</li>
+    </ol>
+    <div class="note">
+      Until June, this child <b>will not</b> appear in attendance, homework or marks lists. Those use the
+      Current year and the child hasn't started yet. This is correct.
+    </div>
+    <div class="tip"><b>Stop new admissions for a year</b> (for example the running year, once next year's
+      admissions open): <span class="path">Master Data → Academic Years</span> → Edit → New Admissions = <b>Disabled</b>.
+      Existing students, fee collection and promotion are not affected — only registering new students.</div>
+    <div class="tip">If the enquiry came through the online <b>Admission Enquiry</b> form, open it in
+      <span class="path">Students → Admission Enquiries</span> for the parent's details, then register as above.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s4">
+    <h2>6. Existing student pays next year's fee</h2>
+    <p class="when">When: a student studying now wants to pay next year's fee early.</p>
+    <p>To collect next year's fee, the student must first exist in next year. You get that by <b>promoting</b> them.</p>
+    <h3>Promote the class (once per class)</h3>
+    <ol class="steps">
+      <li>Before promoting, mark any student who will repeat the class as <b>Detained</b> (Student List → Detain). Detained students are not promoted.</li>
+      <li>Open <span class="path">Students → Promote Students</span>.</li>
+      <li>From: the running year, class and section. Click Preview.</li>
+      <li>To: the next year, the next class and section.</li>
+      <li>Confirm. Promoting twice is safe — students already in next year are skipped.</li>
+    </ol>
+    <h3>Collect the fee</h3>
+    <ol class="steps">
+      <li>Open <span class="path">Fees → School Fee</span> (or Transport / Hostel Fee).</li>
+      <li>Search the student. You will see <b>both years</b>: this year's pending dues and next year's fees.</li>
+      <li>Select the next year's items and collect. One receipt covers one year; collect the two years separately if the parent pays both.</li>
+    </ol>
+    <div class="note">
+      Promoting early does <b>not</b> remove the student from this year. Attendance, homework, marks and the
+      parent app continue to show the <b>current class</b> until the year changes in June.
+    </div>
+    <div class="tip">You can promote all classes at once in November, or promote a class only when its parents start paying. Both work.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s5">
+    <h2>7. Parents paying from the app / parent portal</h2>
+    <p class="when">Nothing to do for the school, if the next year is Active and its fee structure is set.</p>
+    <ul>
+      <li>The <b>Fees</b> screen in the mobile app and the parent portal list every Active year: this year's dues and next year's fees.</li>
+      <li>The parent pays one year at a time.</li>
+      <li>Other screens in the app (attendance, homework, marks, notices) keep showing the <b>current</b> year and class.</li>
+      <li>A newly admitted child (next year only) shows fees; attendance and homework stay empty until June.</li>
+    </ul>
+    <div class="warn">If a parent of an existing student says next year's fee is not showing, the student has probably not been promoted yet. See <a href="#s4">section 6</a>.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s6">
+    <h2>8. Concession for next year</h2>
+    <ol class="steps">
+      <li>Open <span class="path">Fees → Fee Concession</span>.</li>
+      <li>Choose the <b>next academic year</b> in the year filter.</li>
+      <li>Search the student (they must already be registered or promoted into next year).</li>
+      <li>Choose the fee type and term, enter the amount and save.</li>
+    </ol>
+    <div class="note">A concession belongs to one year. A concession given this year is <b>not</b> carried into next year automatically — enter it again if it continues.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s7">
+    <h2>9. Transport &amp; hostel for next year</h2>
+    <ol class="steps">
+      <li>Make sure the bus / hostel fee structure for next year is set (<a href="#s2">section 4</a>).</li>
+      <li>Open <span class="path">Transport → Student Assignment</span> (or <span class="path">Hostel → Student Assignment</span>).</li>
+      <li>Choose the <b>next year</b>, class and section, then load.</li>
+      <li>Set the route / hostel for each student who will use it next year.</li>
+      <li>Collect from <span class="path">Fees → Transport Fee</span> / <span class="path">Hostel Fee</span>.</li>
+    </ol>
+    <div class="note">Changing the route for next year does not change this year's route, so this year's transport dues stay correct.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s8">
+    <h2>10. Detained / failed students</h2>
+    <ul>
+      <li><b>Result not yet known:</b> don't promote that student yet. Promote after the results.</li>
+      <li><b>Will repeat the class:</b> mark them Detained, so the normal promotion skips them. To move them into next year in the <b>same class</b>: Release them (Student List → Release), then use Promote Students with the same class as both From and To. Students already moved to next year are skipped, so only the released students are added.</li>
+      <li><b>Already promoted, then failed:</b> open the student's next-year record (Student List, next year selected) and change the class back. If a next-year fee was already collected for the wrong class, contact Ascent support before changing it.</li>
+    </ul>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s9">
+    <h2>11. Student leaves after paying next year's fee</h2>
+    <ol class="steps">
+      <li>Open <span class="path">Fees → Receipts</span>, find the next-year receipt and cancel it with a reason (if the money is refunded).</li>
+      <li>Open the student's <b>next-year</b> record (Student List with the next year selected) and set Status to Inactive or TC.</li>
+      <li>The current-year record is not affected. Close it as usual at year end.</li>
+    </ol>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s10">
+    <h2>12. Starting the new year (change of year)</h2>
+    <p class="when">When: the first working day of the new academic year (usually June).</p>
+    <ol class="steps">
+      <li>Make sure every class has been promoted (<a href="#s4">section 6</a>). Students not yet promoted will drop out of attendance lists after the change.</li>
+      <li>Open <span class="path">Master Data → Academic Years</span>.</li>
+      <li>On the new year's row click <span class="btn">Set as Current</span> and confirm.</li>
+      <li>Keep the old year <b>Active</b>. Do not make it Inactive yet.</li>
+      <li>Set up the new year's academic items if not done yet: <span class="path">Exams → Exam Types</span>, <span class="path">Exams → Class Subjects</span>, <span class="path">Exams → Exam Master</span>, and class teachers in <span class="path">Master Data → Class Teachers</span>.</li>
+      <li>Check one class in <span class="path">Attendance</span>: it should list the promoted students in their new class.</li>
+      <li>Ask staff to refresh the browser once (press F5).</li>
+    </ol>
+    <div class="note">From now on, attendance, homework, marks, dashboard and the parent app show the new year and the new class.
+      Parents do <b>not</b> need to log out or reinstall the app.</div>
+    <div class="tip">Made the wrong year Current by mistake? Click <span class="btn">Set as Current</span> on the correct year. Nothing is deleted.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s11">
+    <h2>13. Collecting old dues after the change</h2>
+    <ul>
+      <li>As long as the old year is <b>Active</b>, its pending dues show in every fee collection screen, in the parent app and in the parent portal.</li>
+      <li>Collect them exactly as before: search the student, select the old year's items, collect.</li>
+      <li>Check who still owes using <span class="path">Reports → Fee Outstanding</span> with the old year selected.</li>
+    </ul>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s12">
+    <h2>14. Closing an old year</h2>
+    <p class="when">When: all (or nearly all) old dues are collected.</p>
+    <ol class="steps">
+      <li>Run <span class="path">Reports → Fee Outstanding</span> for the old year and confirm nothing important is pending.</li>
+      <li><span class="path">Master Data → Academic Years</span> → edit the old year → Status <b>Inactive</b> → Save.</li>
+    </ol>
+    <div class="warn">After this, the old year's dues are hidden from fee screens, the parent app and the portal. Its receipts and reports remain available. You can make it Active again any time if needed.</div>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="s13">
+    <h2>15. Reports for each year</h2>
+    <ul>
+      <li>Fee reports (<b>Fee Outstanding</b>, <b>Receipts</b>) have an academic year or date filter — choose the year you need.</li>
+      <li>A receipt always belongs to the year of the fee it paid, not the date it was collected. A next-year fee collected in March is a <b>next-year</b> receipt.</li>
+      <li>Day-wise collection (Receipts by date) shows everything collected that day, from both years.</li>
+    </ul>
+  </section>
+
+  <!-- ───────────────────────────────────────────── -->
+  <section id="faq">
+    <h2>16. Problems &amp; answers</h2>
+    <div class="table-wrap">
+    <table>
+      <tr><th>Problem</th><th>Likely reason</th><th>What to do</th></tr>
+      <tr><td>Next year's fee not showing for an existing student</td><td>Student not promoted into next year</td><td>Promote the class (<a href="#s4">section 6</a>).</td></tr>
+      <tr><td>Next year shows ₹0 / nothing to pay</td><td>No fee structure for that class / category / admission type in the new year</td><td>Set the fee structure (<a href="#s2">section 4</a>).</td></tr>
+      <tr><td>Year missing when registering a new student / “New admissions are closed”</td><td>New Admissions is Disabled for that year</td><td>Academic Years → Edit → New Admissions = Enabled.</td></tr>
+      <tr><td>Next year not in the year drop-down</td><td>Year is Inactive</td><td>Edit the year → Status Active.</td></tr>
+      <tr><td>Parents can't see this year's dues</td><td>This year was made Inactive</td><td>Make it Active again. Use <b>Set as Current</b> to change years, never Inactive.</td></tr>
+      <tr><td>Attendance shows next year's classes in November</td><td>Next year was set as Current too early</td><td>Click <b>Set as Current</b> on the running year.</td></tr>
+      <tr><td>Newly admitted child has no attendance / homework in the app</td><td>Child is admitted for next year</td><td>Correct — it starts in June when the new year becomes Current.</td></tr>
+      <tr><td>Student missing from attendance after the change in June</td><td>Student was not promoted</td><td>Promote them into the new year.</td></tr>
+      <tr><td>Fee type appears on the wrong collection screen</td><td>Its description doesn't contain the usual word</td><td>Edit the fee type's description (for example include “Transport”, “Hostel”, “Admission”).</td></tr>
+    </table>
+    </div>
+    <p>Still stuck? Raise a ticket from <span class="path">Support Tickets</span> in the left menu.</p>
+  </section>
+</main>
+
+<footer>Ascent School Management · Help: Next Academic Year</footer>
+</body>
+</html>

@@ -1,13 +1,13 @@
 /* global __APP_VERSION__, __BUILD_DATE__ */
 import { useState, useEffect } from 'react'
-import { Layout, Menu, Avatar, Dropdown, Typography, Modal, Form, Input, App as AntApp } from 'antd'
+import { Layout, Menu, Avatar, Dropdown, Typography, Modal, Form, Input, Button, App as AntApp } from 'antd'
 import {
   UserOutlined, LogoutOutlined, TeamOutlined, KeyOutlined,
   SafetyOutlined, SettingOutlined, DatabaseOutlined, SolutionOutlined,
   DollarOutlined, FormOutlined, BookOutlined, NotificationOutlined,
   CalendarOutlined, CarOutlined, VideoCameraOutlined, BarChartOutlined,
   IdcardOutlined, MessageOutlined, HomeOutlined, CommentOutlined,
-  QuestionCircleOutlined, ProfileOutlined,
+  QuestionCircleOutlined, ProfileOutlined, ReadOutlined,
 } from '@ant-design/icons'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import api from '../api/axiosInstance'
@@ -16,6 +16,11 @@ import { useBrandingStore } from '../store/brandingStore'
 import { PATH_PERM }        from '../config/permissions'
 
 const { Header, Sider, Content, Footer } = Layout
+
+// Static help pages served from public/help/ (opened in a new tab).
+const HELP_ITEMS = [
+  { label: 'Next academic year: admissions & fees', url: '/help/academic-year.html' },
+]
 
 const NAV_ITEMS = [
   {
@@ -37,6 +42,7 @@ const NAV_ITEMS = [
       { key: '/students/import',       label: 'Bulk Import' },
       { key: '/students/promote',      label: 'Promote Students' },
       { key: '/students/blood-group',  label: 'Blood Group Search' },
+      { key: '/students/enquiries',    label: 'Admission Enquiries' },
     ],
   },
   {
@@ -163,6 +169,7 @@ const NAV_ITEMS = [
       { key: '/settings/users',          icon: <TeamOutlined />,    label: 'User Management' },
       { key: '/settings/payment-gateway',                            label: 'Payment Gateway' },
       { key: '/settings/sms-gateway',                                label: 'SMS Gateway' },
+      { key: '/settings/wakeup-call',                                label: 'Wake-up Call' },
       { key: '/settings/message-reports',                            label: 'Reported Messages' },
       { key: '/settings/r2-storage',                                 label: 'R2 Storage' },
     ],
@@ -275,6 +282,16 @@ export default function AppLayout() {
         <Typography.Text strong style={{ color: headerText, fontSize: 16, flex: 1 }}>
           {branding.displayName}
         </Typography.Text>
+
+        <Dropdown
+          placement="bottomRight"
+          menu={{ items: HELP_ITEMS.map((h) => ({
+            key: h.url, label: h.label,
+            onClick: () => window.open(h.url, '_blank', 'noopener'),
+          })) }}
+        >
+          <Button type="text" icon={<ReadOutlined />} style={{ color: headerText }}>Help</Button>
+        </Dropdown>
 
         <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
           <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>

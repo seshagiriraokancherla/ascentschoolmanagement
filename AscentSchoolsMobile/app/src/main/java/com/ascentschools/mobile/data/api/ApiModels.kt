@@ -587,3 +587,14 @@ data class MessagingStudentDto(
 data class OpenConversationRequest(val studentUniqueId: Int)
 
 data class OpenConversationResponseDto(val threadId: Int)
+
+// School morning wake-up alarm (Phase 163). wakeTime is IST "HH:mm"; days are ISO (1=Mon..7=Sun);
+// holidays are "yyyy-MM-dd" for the next 90 days; soundUrl is relative to the API base.
+data class WakeupCallDto(
+    val enabled: Boolean = false,
+    val wakeTime: String? = null,
+    val days: List<Int>? = null,
+    val soundUrl: String? = null,
+    val soundVersion: Int = 0,
+    val holidays: List<String>? = null
+)

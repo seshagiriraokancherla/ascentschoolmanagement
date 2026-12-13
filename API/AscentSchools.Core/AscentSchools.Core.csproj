@@ -70,6 +70,7 @@
     <Compile Include="DTOs\School\Media\MediaDtos.cs" />
     <Compile Include="DTOs\School\Master\SectionDtos.cs" />
     <Compile Include="DTOs\School\Reports\ReportDtos.cs" />
+    <Compile Include="DTOs\School\Enquiry\EnquiryDtos.cs" />
     <Compile Include="DTOs\School\Sms\SmsDtos.cs" />
     <Compile Include="DTOs\School\Staff\StaffDtos.cs" />
     <Compile Include="DTOs\School\Students\BulkImportDtos.cs" />
@@ -115,6 +116,8 @@
     <Compile Include="DTOs\School\Homework\HomeworkDto.cs" />
     <Compile Include="DTOs\School\Announcements\AnnouncementDto.cs" />
     <Compile Include="DTOs\School\Calendar\CalendarDtos.cs" />
+    <Compile Include="DTOs\School\WakeupCall\WakeupCallDtos.cs" />
+    <Compile Include="DTOs\School\StudentLookups\StudentLookupDtos.cs" />
     <Compile Include="DTOs\School\ClassSubjects\ClassSubjectDtos.cs" />
     <Compile Include="DTOs\School\MarksGrades\MarksGradeDtos.cs" />
     <Compile Include="DTOs\School\ClassTeachers\ClassTeacherDtos.cs" />

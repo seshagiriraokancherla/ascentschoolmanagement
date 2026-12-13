@@ -32,21 +32,34 @@ namespace AscentSchools.Data.Repositories.Mobile
         {
             using (var conn = _db.GetTenantConnection(tenantDbName))
                 return conn.Query<StudentParentLookupRecord>(
-                    @"SELECT s.student_id StudentId, s.student_unique_id StudentUniqueId, s.admission_no AdmissionNo,
-                             s.student_name StudentName, c.class_name ClassName,
-                             COALESCE(NULLIF(LTRIM(RTRIM(s.father_name)), ''), 'Parent') ParentName
-                      FROM students s
-                      LEFT JOIN classes c ON c.class_id = s.class_id
-                      WHERE s.school_id = @schoolId
-                        AND s.status IN ('Active', 'Y')
-                        AND s.father_mobile = @mobile
-                        AND NOT EXISTS (
-                            SELECT 1 FROM students s2
-                            WHERE s2.admission_no = s.admission_no
-                              AND s2.school_id    = s.school_id
-                              AND s2.status IN ('Active', 'Y')
-                              AND s2.academic_year_id > s.academic_year_id
-                        )",
+                    // One row per physical student: the school's CURRENT year row (marked Current,
+                    // else latest Active year); else the latest earlier row; else a next-year
+                    // row (child admitted early). An early promotion therefore doesn't move the
+                    // child link to next year's class.
+                    @"WITH cy AS (
+                          SELECT TOP 1 academic_year_id id FROM academic_years
+                          WHERE school_id = @schoolId AND status = 'Active'
+                          ORDER BY is_current DESC, academic_year_id DESC),
+                      r AS (
+                          SELECT s.*,
+                                 ROW_NUMBER() OVER (
+                                     PARTITION BY COALESCE(CAST(s.student_unique_id AS VARCHAR(20)),
+                                                           'A:' + s.admission_no)
+                                     ORDER BY CASE WHEN s.academic_year_id = cy.id THEN 0
+                                                   WHEN s.academic_year_id < cy.id THEN 1
+                                                   ELSE 2 END,
+                                              s.academic_year_id DESC) rn
+                          FROM students s
+                          LEFT JOIN cy ON 1 = 1
+                          WHERE s.school_id = @schoolId
+                            AND s.status IN ('Active', 'Y')
+                            AND s.father_mobile = @mobile)
+                      SELECT r.student_id StudentId, r.student_unique_id StudentUniqueId, r.admission_no AdmissionNo,
+                             r.student_name StudentName, c.class_name ClassName,
+                             COALESCE(NULLIF(LTRIM(RTRIM(r.father_name)), ''), 'Parent') ParentName
+                      FROM r
+                      LEFT JOIN classes c ON c.class_id = r.class_id
+                      WHERE r.rn = 1",
                     new { mobile, schoolId });
         }
 

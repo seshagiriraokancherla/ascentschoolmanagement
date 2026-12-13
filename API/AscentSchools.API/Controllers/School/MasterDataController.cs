@@ -36,7 +36,24 @@ namespace AscentSchools.API.Controllers.School
         {
             if (request == null || string.IsNullOrWhiteSpace(request.AcademicYear))
                 return BadRequest("Academic year name is required.");
+
+            // The current year must stay Active: an Inactive year disappears from fee screens,
+            // the parent app and the portal, so its dues could no longer be seen or paid.
+            if (!string.Equals(request.Status, "Active", System.StringComparison.OrdinalIgnoreCase)
+                && _repo.IsCurrentAcademicYear(Tenant.TenantDbName, Tenant.SchoolId, id))
+                return BadRequest("This is the current academic year and must stay Active. " +
+                                  "Use 'Set as Current' on another year first.");
+
             _repo.UpdateAcademicYear(Tenant.TenantDbName, Tenant.SchoolId, id, request);
+            return Ok(_repo.GetAcademicYears(Tenant.TenantDbName, Tenant.SchoolId));
+        }
+
+        // PUT school/master/academic-years/{id}/set-current — change the operating year.
+        [HttpPut, Route("academic-years/{id:int}/set-current")]
+        public HttpResponseMessage SetCurrentAcademicYear(int id)
+        {
+            var error = _repo.SetCurrentAcademicYear(Tenant.TenantDbName, Tenant.SchoolId, id);
+            if (error != null) return BadRequest(error);
             return Ok(_repo.GetAcademicYears(Tenant.TenantDbName, Tenant.SchoolId));
         }
 

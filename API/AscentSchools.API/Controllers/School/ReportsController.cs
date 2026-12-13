@@ -1,3 +1,4 @@
+using AscentSchools.API.Helpers;
 using AscentSchools.Data.ConnectionFactory;
 using AscentSchools.Data.Repositories.School;
 using System;
@@ -10,10 +11,13 @@ namespace AscentSchools.API.Controllers.School
     public class ReportsController : BaseSchoolController
     {
         private readonly ReportsRepository _repo;
+        private readonly GatewayRepository _gwRepo;
 
         public ReportsController()
         {
-            _repo = new ReportsRepository(new TenantConnectionFactory());
+            var db  = new TenantConnectionFactory();
+            _repo   = new ReportsRepository(db);
+            _gwRepo = new GatewayRepository(db);
         }
 
         // GET school/reports/strength?academicYearId=1
@@ -235,6 +239,43 @@ namespace AscentSchools.API.Controllers.School
         {
             return Ok(_repo.GetMobileAppAdoption(
                 Tenant.TenantDbName, Tenant.GroupId, Tenant.SchoolId, academicYearId, classId, sectionId));
+        }
+
+        // GET school/reports/fee-outstanding?academicYearId=&classId=&sectionId=&category=All&onlyDues=true
+        [HttpGet, Route("fee-outstanding")]
+        public HttpResponseMessage GetFeeOutstanding(
+            [FromUri] int    academicYearId,
+            [FromUri] int?   classId   = null,
+            [FromUri] int?   sectionId = null,
+            [FromUri] string category  = "All",
+            [FromUri] bool   onlyDues  = true)
+        {
+            if (academicYearId <= 0)
+                return BadRequest("academicYearId is required.");
+            var cat = (category ?? "All").Trim().ToLowerInvariant();
+            if (cat != "all" && cat != "school" && cat != "transport" && cat != "hostel"
+                && cat != "admission" && cat != "other")
+                return BadRequest("category must be All, School, Transport, Hostel, Admission or Other.");
+            return Ok(_repo.GetFeeOutstanding(
+                Tenant.TenantDbName, Tenant.SchoolId, academicYearId,
+                classId > 0 ? classId : null, sectionId > 0 ? sectionId : null, cat, onlyDues));
+        }
+
+        // GET school/reports/route-transfers?dateFrom=2026-11-01&dateTo=2026-11-30&routeAccountId=
+        // Split Settlement Transfers (Phase 157) — routeAccountId omitted/-1 = all, 0 = main account.
+        [HttpGet, Route("route-transfers")]
+        public HttpResponseMessage GetRouteTransfers(
+            [FromUri] DateTime dateFrom,
+            [FromUri] DateTime dateTo,
+            [FromUri] int?     routeAccountId = null)
+        {
+            if (dateTo < dateFrom)
+                return BadRequest("The To date must be on or after the From date.");
+            if ((dateTo - dateFrom).TotalDays > 366)
+                return BadRequest("Choose a date range of one year or less.");
+            return Ok(RouteSplitHelper.BuildReport(
+                _gwRepo, Tenant.TenantDbName, Tenant.SchoolId, dateFrom, dateTo,
+                routeAccountId.HasValue && routeAccountId.Value >= 0 ? routeAccountId : null));
         }
     }
 }

@@ -2,6 +2,7 @@ using AscentSchools.API.Helpers;
 using AscentSchools.API.Middleware;
 using AscentSchools.Core.DTOs.Mobile.Auth;
 using AscentSchools.Data.ConnectionFactory;
+using AscentSchools.Data.Repositories.Mobile;
 using Dapper;
 using System;
 using System.Linq;
@@ -99,6 +100,7 @@ namespace AscentSchools.API.Filters
                         ClassName   = sc.ClassName,
                         AdmissionNo = sc.AdmissionNo,
                     };
+                    ApplyOperatingYear(MobileContext.Current);
                 }
                 context.Principal = principal;
                 return;
@@ -139,6 +141,7 @@ namespace AscentSchools.API.Filters
                         ClassName   = pc.ClassName,
                         AdmissionNo = pc.AdmissionNo,
                     };
+                    ApplyOperatingYear(MobileContext.Current);
                 }
                 context.Principal = principal;
                 return;
@@ -214,6 +217,46 @@ namespace AscentSchools.API.Filters
             public int    SchoolId { get; set; }
             public int    GroupId  { get; set; }
             public string DbName   { get; set; }
+        }
+
+        // ── Academic-year Option A: point a child token at today's student row ─────
+        // The token's student_id/class are fixed at login, but a student gets a new row each
+        // year (promotion, or an early admission for next year). Every request re-resolves
+        // the row for the school's CURRENT year, so:
+        //   • promoting early (Nov–May) doesn't move the app to next year's class, and
+        //   • after "Set as Current" in June the app switches class with no re-login.
+        // A child admitted only for a future year keeps fees working but gets no class
+        // (homework/class notices stay empty until that year becomes current).
+        // Cached 2 min per student; any failure keeps the token's values.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<OperatingStudentRow, DateTime>>
+            _operatingCache = new System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<OperatingStudentRow, DateTime>>();
+
+        private static void ApplyOperatingYear(MobileContext ctx)
+        {
+            if (ctx == null || !ctx.HasChildContext || ctx.StudentId <= 0) return;
+            try
+            {
+                var key = ctx.DbName + "|" + ctx.StudentId;
+                OperatingStudentRow row;
+                if (_operatingCache.TryGetValue(key, out var hit) && hit.Item2 > DateTime.UtcNow)
+                    row = hit.Item1;
+                else
+                {
+                    row = new MobileDataRepository(new TenantConnectionFactory())
+                        .ResolveOperatingStudent(ctx.DbName, ctx.StudentId);
+                    _operatingCache[key] = Tuple.Create(row, DateTime.UtcNow.AddMinutes(2));
+                }
+                if (row == null) return;
+
+                ctx.StudentId      = row.StudentId;
+                ctx.AcademicYearId = row.AcademicYearId;
+                ctx.IsFutureYear   = row.IsFutureYear;
+                ctx.ClassName      = row.IsFutureYear ? null : (row.ClassName ?? ctx.ClassName);
+            }
+            catch
+            {
+                // e.g. academic_years.is_current not migrated yet — fall back to the token.
+            }
         }
 
         // Full permission set granted to VB integration key — no per-user RBAC needed

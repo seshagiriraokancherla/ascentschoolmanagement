@@ -22,6 +22,9 @@ namespace AscentSchools.Core.DTOs.School.Marks
         /// <summary>Attendance columns: June (start year) → March (end year), always 10 months.</summary>
         public List<MarksCardMonthDto> AttendanceMonths { get; set; }
         public int TotalWorkingDays { get; set; }
+
+        /// <summary>Sum of the pass marks of the subjects counted in the maximum (Min. Marks on the TOTAL row).</summary>
+        public decimal MinTotal { get; set; }
     }
 
     /// <summary>
@@ -41,6 +44,7 @@ namespace AscentSchools.Core.DTOs.School.Marks
         public int      SubjectId        { get; set; }
         public string   SubjectName      { get; set; }
         public decimal  MaxMarks         { get; set; }   // written / main
+        public decimal  MinMarks         { get; set; }   // pass mark for the subject total (Exam Master subject min, else 35%)
         public decimal? ActivityMaxMarks { get; set; }   // internal (null = none)
         public bool     HasActivity      { get; set; }
         public bool     HasGradeType     { get; set; }   // exam_master row has a grade type
@@ -54,12 +58,16 @@ namespace AscentSchools.Core.DTOs.School.Marks
         public string  StudentName { get; set; }
         public string  AdmissionNo { get; set; }
         public string  FatherName  { get; set; }
+        public string  MotherName  { get; set; }
+        public System.DateTime? DateOfBirth { get; set; }
         public List<MarksCardLineDto> Lines { get; set; }
         public bool    HasMarks    { get; set; }   // at least one MARKS subject (not grade-only) entered or absent
         public decimal Total       { get; set; }
         public decimal MaxTotal    { get; set; }
         public string  TotalGrade  { get; set; }
         public int?    Rank        { get; set; }   // within the section; null when no marks
+        public bool    IsFailed    { get; set; }   // failed a subject (absent or below pass mark) — not ranked
+        public decimal? Percent    { get; set; }   // Total / MaxTotal × 100; null when no marks
 
         /// <summary>
         /// Present days per month, aligned with MarksCardDataDto.AttendanceMonths
@@ -79,5 +87,8 @@ namespace AscentSchools.Core.DTOs.School.Marks
         public bool     Entered       { get; set; }
         public decimal? SubjectTotal  { get; set; }   // null when absent / not entered
         public string   Grade         { get; set; }
+        public string   Result        { get; set; }   // "P" / "F" (absent = F); null when not entered
+        public decimal? Percent       { get; set; }   // SubjectTotal / subject max × 100
+        public decimal? SubjectHighest { get; set; }  // best SubjectTotal for this subject in the section
     }
 }

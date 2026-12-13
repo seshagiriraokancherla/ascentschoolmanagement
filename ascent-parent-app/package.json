@@ -13,6 +13,7 @@
     "build:stannsbng":    "vite build --mode stannsbng",
     "build:stmaryym":     "vite build --mode stmaryym",
     "build:sfsgwk":       "vite build --mode sfsgwk",
+    "build:stjosephem":   "vite build --mode stjosephem",
     "preview": "vite preview"
   },
   "dependencies": {

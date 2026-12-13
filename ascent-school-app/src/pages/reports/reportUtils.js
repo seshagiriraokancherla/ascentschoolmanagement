@@ -697,11 +697,16 @@ export async function exportListingPdf({
  * @param {object[]} opts.students         - MarksCardStudentDto (lines, total, totalGrade, rank, presentDays, …)
  * @param {object[]} [opts.attendanceMonths] - { label, workingDays } × 10 (Jun → Mar)
  * @param {number}   [opts.totalWorkingDays]
+ * @param {boolean}  [opts.preprinted]     - paper already carries the letterhead: skip logo / name /
+ *                                           address, leave `topMargin` mm blank, print only the exam line
+ * @param {number}   [opts.topMargin]      - blank space (mm) above the content on pre-printed paper
+ * @param {number}   [opts.minTotal]       - sum of the subjects' pass marks (Min. Marks on the TOTAL row)
  */
 export async function generateMarksCards({
   schoolName, address, logoUrl, rightImageUrl, examTitle,
   className, sectionName, subjects, students,
   attendanceMonths = [], totalWorkingDays = 0,
+  preprinted = false, topMargin = 30, minTotal = null,
 }) {
   const doc   = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const pageW = doc.internal.pageSize.getWidth()
@@ -709,10 +714,13 @@ export async function generateMarksCards({
   const mL = 15, mR = 15
   const contentW = pageW - mL - mR
 
-  const [logo, right] = await Promise.all([loadImageDataUrl(logoUrl), loadImageDataUrl(rightImageUrl)])
+  const [logo, right] = preprinted
+    ? [null, null]
+    : await Promise.all([loadImageDataUrl(logoUrl), loadImageDataUrl(rightImageUrl)])
+  const topY = Math.max(5, Number(topMargin) || 0)
 
-  const n = (v) => String(Math.round(Number(v) * 100) / 100)
-  const uniq = (arr) => [...new Set(arr.map((v) => Number(v)))]
+  const n   = (v) => String(Math.round(Number(v) * 100) / 100)
+  const pct = (v) => (v == null ? '-' : `${Math.round(Number(v))}%`)
 
   // A subject with nothing entered for this student is left off their card; an absent
   // subject IS data and stays (printed as AB).
@@ -721,52 +729,50 @@ export async function generateMarksCards({
     return !!l && (l.entered || l.isAbsent)
   }
 
-  // Max marks go in the column header when every PRINTED subject shares them; otherwise
-  // each cell carries its own "x / max". Computed per card, because the printed subject
-  // list can differ from student to student.
-  const layoutFor = (subs) => {
-    const actSubs      = subs.filter((s) => s.hasActivity)
-    const showInternal = actSubs.length > 0
-    const actMaxes     = uniq(actSubs.map((s) => s.activityMaxMarks))
-    const wMaxes       = uniq(subs.map((s) => s.maxMarks))
-    const tMaxes       = uniq(subs.map((s) => Number(s.maxMarks) + (s.hasActivity ? Number(s.activityMaxMarks) : 0)))
-    const actUniform = actMaxes.length === 1, wUniform = wMaxes.length === 1, tUniform = tMaxes.length === 1
-    const widths = showInternal ? [60, 30, 32, 28, 30] : [80, 36, 32, 32]
-    return {
-      showInternal, actUniform, wUniform, tUniform,
-      head: [[
-        'SUBJECT',
-        ...(showInternal ? [`INTERNAL\nMARKS${actUniform ? `\n(${n(actMaxes[0])})` : ''}`] : []),
-        `WRITTEN TEST\nMARKS${wUniform ? `\n(${n(wMaxes[0])})` : ''}`,
-        `TOTAL${tUniform ? `\n(${n(tMaxes[0])})` : ''}`,
-        'GRADE',
-      ]],
-      columnStyles: Object.fromEntries(
-        widths.map((w, i) => [i, { cellWidth: w, halign: i === 0 ? 'left' : 'center' }])),
-    }
-  }
+  // Marks table (St Ann's progress-report layout):
+  //   SUBJECT | MAX. MARKS | MIN. MARKS | SECURED MARKS | RESULT | PER % | GRADE | SUBJECT HIGHEST
+  // Max = written + internal maximum; Secured = written + internal obtained; Min = pass mark.
+  const marksHead = [[
+    { content: 'SUBJECT', styles: { halign: 'left' } },
+    'MAX.\nMARKS', 'MIN.\nMARKS', 'SECURED\nMARKS', 'RESULT', 'PER %', 'GRADE', 'SUBJECT\nHIGHEST',
+  ]]
+  const marksWidths = [50, 18, 18, 22, 17, 19, 17, 19]   // = 180 mm content width
+  const marksColumnStyles = Object.fromEntries(
+    marksWidths.map((w, i) => [i, { cellWidth: w, halign: i === 0 ? 'left' : 'center' }]))
 
-  const bodyFor = (st, subs, lay) => {
-    const { showInternal, actUniform, wUniform, tUniform } = lay
+  // Result colours: pass green, fail red (same on the per-subject P/F and the TOTAL Pass/Fail).
+  const PASS_RGB = [0, 128, 0], FAIL_RGB = [204, 0, 0]
+  const resultCell = (text, passed, extra = {}) =>
+    ({ content: text, styles: { ...extra, ...(passed == null ? {} : { textColor: passed ? PASS_RGB : FAIL_RGB }) } })
+
+  const bodyFor = (st, subs) => {
     const bySubject = Object.fromEntries((st.lines || []).map((l) => [l.subjectId, l]))
     const rows = subs.map((sub) => {
       const l = bySubject[sub.subjectId] || {}
-      const mark = (v, max, uniform) =>
-        l.isAbsent ? 'AB' : v == null ? '-' : uniform ? n(v) : `${n(v)} / ${n(max)}`
       const subMax = Number(sub.maxMarks) + (sub.hasActivity ? Number(sub.activityMaxMarks) : 0)
       return [
         l.subjectLabel || sub.subjectName,
-        ...(showInternal ? [sub.hasActivity ? mark(l.activityMarks, sub.activityMaxMarks, actUniform) : '-'] : []),
-        mark(l.marksObtained, sub.maxMarks, wUniform),
-        mark(l.subjectTotal, subMax, tUniform),
+        n(subMax),
+        sub.minMarks == null ? '-' : n(sub.minMarks),
+        // Absent = absent for the written test only; internal marks still print, e.g. "8 (AB)".
+        l.isAbsent ? (l.subjectTotal == null ? 'AB' : `${n(l.subjectTotal)} (AB)`)
+          : l.subjectTotal == null ? '-' : n(l.subjectTotal),
+        l.result ? resultCell(l.result, l.result === 'P') : '-',   // P green; F / Absent red
+        pct(l.percent),
         l.grade || '',
+        l.subjectHighest == null ? '-' : n(l.subjectHighest),
       ]
     })
     const bold = { fontStyle: 'bold' }
     rows.push([
-      { content: 'TOTAL', colSpan: showInternal ? 3 : 2, styles: { ...bold, halign: 'left' } },
+      { content: 'TOTAL', styles: { ...bold, halign: 'left' } },
+      { content: st.maxTotal ? n(st.maxTotal) : '-', styles: bold },
+      { content: minTotal == null ? '-' : n(minTotal), styles: bold },
       { content: st.hasMarks ? n(st.total) : '-', styles: bold },
+      st.hasMarks ? resultCell(st.isFailed ? 'Fail' : 'Pass', !st.isFailed, bold) : { content: '-', styles: bold },
+      { content: st.hasMarks ? pct(st.percent) : '-', styles: bold },
       { content: st.totalGrade || '', styles: bold },
+      '',
     ])
     return rows
   }
@@ -815,27 +821,67 @@ export async function generateMarksCards({
     return y + 5
   }
 
+  // Pre-printed paper: the letterhead is on the sheet — leave the top blank and print
+  // only the exam line, so the card still says which exam it is.
+  const drawPreprintedHeader = () => {
+    if (!examTitle) return topY
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(11)
+    doc.setTextColor(0, 0, 0)
+    doc.text(examTitle, pageW / 2, topY + 4, { align: 'center', maxWidth: pageW - mL - mR })
+    return topY + 7
+  }
+
+  // Student details — two columns, each with its labels left-aligned and the colons in
+  // one straight column:
+  //   Student Name :            Admin No :
+  //   Father Name  :            Class    :
+  //   Mother Name  :            Sec      :
+  //   DOB          :            Rank     :
+  // Long values wrap onto extra lines (never cut); the row grows to fit the taller side.
+  const fmtDob = (v) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''))
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : ''                  // DD-MM-YYYY, no timezone shift
+  }
+
   const drawStudentBox = (st, y0) => {
-    const h = 24
+    const lineH = 4.5, rowGap = 2.5, padTop = 6, padBottom = 3
+    const L = { label: mL + 3,   colon: mL + 30,  value: mL + 33 }
+    const R = { label: mL + 112, colon: mL + 133, value: mL + 136 }
+    const leftW  = R.label - 4 - L.value              // left value column width
+    const rightW = mL + contentW - 3 - R.value        // right value column width
+
+    const rows = [
+      ['Student Name', st.studentName,      'Admin No', st.admissionNo],
+      ['Father Name',  st.fatherName || '', 'Class',    className],
+      ['Mother Name',  st.motherName || '', 'Sec',      sectionName],
+      ['DOB',          fmtDob(st.dateOfBirth), 'Rank',  st.rank ?? '-'],
+    ]
+
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'normal')
+    const wrapped = rows.map(([, lv, , rv]) => [
+      doc.splitTextToSize(String(lv ?? ''), leftW),
+      doc.splitTextToSize(String(rv ?? ''), rightW),
+    ])
+    const rowH = wrapped.map(([a, b]) => Math.max(1, a.length, b.length) * lineH + rowGap)
+    // Box ends padBottom below the last printed line (old 3-row box: 24 mm → now 30 mm).
+    const lastLines = Math.max(1, wrapped[rows.length - 1][0].length, wrapped[rows.length - 1][1].length)
+    const h = padTop + rowH.slice(0, -1).reduce((t, x) => t + x, 0) + (lastLines - 1) * lineH + padBottom
+
     doc.setDrawColor(0); doc.setLineWidth(0.3)
     doc.rect(mL, y0, contentW, h)
 
-    const labelL = mL + 3, valueL = mL + 30
-    const labelR = mL + 110, valueR = mL + 127
-    const fit = (text, w) => doc.splitTextToSize(String(text ?? ''), w)[0] || ''
-    const field = (label, value, lx, vx, vw, y) => {
-      doc.setFont('helvetica', 'bold');   doc.setFontSize(10); doc.text(label, lx, y)
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(fit(value, vw), vx, y)
-    }
-    const rows = [
-      ['Student Name:', st.studentName,     'Class:',   className],
-      ['Admin No:',     st.admissionNo,     'Section:', sectionName],
-      ['Father Name:',  st.fatherName || '', 'Rank:',   st.rank ?? '-'],
-    ]
-    rows.forEach(([l1, v1, l2, v2], i) => {
-      const y = y0 + 7 + i * 7
-      field(l1, v1, labelL, valueL, labelR - valueL - 4, y)
-      field(l2, v2, labelR, valueR, mL + contentW - valueR - 3, y)
+    let y = y0 + padTop
+    rows.forEach(([ll, , rl], i) => {
+      const [lv, rv] = wrapped[i]
+      doc.setFont('helvetica', 'bold')
+      doc.text(ll, L.label, y); doc.text(':', L.colon, y)
+      doc.text(rl, R.label, y); doc.text(':', R.colon, y)
+      doc.setFont('helvetica', 'normal')
+      lv.forEach((t, k) => doc.text(t, L.value, y + k * lineH))
+      rv.forEach((t, k) => doc.text(t, R.value, y + k * lineH))
+      y += rowH[i]
     })
     return y0 + h
   }
@@ -906,7 +952,7 @@ export async function generateMarksCards({
 
   students.forEach((st, i) => {
     if (i > 0) doc.addPage()
-    const headerBottom = drawHeader()
+    const headerBottom = preprinted ? drawPreprintedHeader() : drawHeader()
     const boxBottom    = drawStudentBox(st, headerBottom + 2)
 
     // Only the subjects this student has marks for. A student with nothing entered at
@@ -921,14 +967,14 @@ export async function generateMarksCards({
 
     let y = boxBottom + 8
     if (marksSubs.length) {
-      const lay = layoutFor(marksSubs)
       autoTable(doc, {
         ...gridStyles,
-        head:   lay.head,
-        body:   bodyFor(st, marksSubs, lay),
+        head:   marksHead,
+        headStyles: { ...gridStyles.headStyles, halign: 'center', valign: 'middle' },
+        body:   bodyFor(st, marksSubs),
         startY: y,
-        styles: { ...cellStyles, fontSize: 10, cellPadding: 1.8 },
-        columnStyles: lay.columnStyles,
+        styles: { ...cellStyles, fontSize: 9.5, cellPadding: 1.8 },
+        columnStyles: marksColumnStyles,
       })
       y = doc.lastAutoTable.finalY + 6
     }
@@ -937,7 +983,8 @@ export async function generateMarksCards({
       const bySubject = Object.fromEntries((st.lines || []).map((l) => [l.subjectId, l]))
       autoTable(doc, {
         ...gridStyles,
-        head:   [['SUBJECT', 'GRADE']],
+        head:   [[{ content: 'SUBJECT', styles: { halign: 'left' } }, 'GRADE']],
+        headStyles: { ...gridStyles.headStyles, halign: 'center', valign: 'middle' },
         body:   gradeSubs.map((sub) => {
           const l = bySubject[sub.subjectId] || {}
           return [l.subjectLabel || sub.subjectName, l.isAbsent ? 'AB' : (l.grade || '-')]
@@ -953,10 +1000,11 @@ export async function generateMarksCards({
     // Attendance (~26 mm) + Remarks label and a minimum box (~24 mm) must fit above the
     // signatures; a card with a very long subject list continues on a second page.
     y += 2
-    if (y + 26 + 24 > sigTop) { doc.addPage(); y = 20 }
+    if (y + 26 + 24 > sigTop) { doc.addPage(); y = preprinted ? topY : 20 }
     y = drawAttendance(st, y) + 9
     drawRemarks(y)
-    drawSignatures()
+    // Pre-printed paper already carries the Parent / Class Teacher / Principal sign lines.
+    if (!preprinted) drawSignatures()
   })
 
   return doc

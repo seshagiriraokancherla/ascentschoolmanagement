@@ -68,6 +68,8 @@
     <Compile Include="Repositories\School\SchoolSettingsRepository.cs" />
     <Compile Include="Repositories\School\HostelRepository.cs" />
     <Compile Include="Repositories\School\GatewayRepository.cs" />
+    <Compile Include="Repositories\School\GatewayRepository.Route.cs" />
+    <Compile Include="Repositories\School\EnquiryRepository.cs" />
     <Compile Include="Repositories\School\SchoolAuthRepository.cs" />
     <Compile Include="Repositories\School\SchoolRbacRepository.cs" />
     <Compile Include="Repositories\School\SchoolBrandingRepository.cs" />
@@ -84,6 +86,8 @@
     <Compile Include="Repositories\School\HomeworkRepository.cs" />
     <Compile Include="Repositories\School\AnnouncementsRepository.cs" />
     <Compile Include="Repositories\School\CalendarRepository.cs" />
+    <Compile Include="Repositories\School\WakeupCallRepository.cs" />
+    <Compile Include="Repositories\School\StudentLookupRepository.cs" />
     <Compile Include="Repositories\School\ClassSubjectRepository.cs" />
     <Compile Include="Repositories\School\MarksGradeMasterRepository.cs" />
     <Compile Include="Repositories\School\ClassTeacherRepository.cs" />

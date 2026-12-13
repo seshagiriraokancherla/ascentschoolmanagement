@@ -229,6 +229,8 @@ CREATE TABLE academic_years (
     hostel_fee_frequency        VARCHAR(10)     NULL,
     boarding_type               VARCHAR(10)     NULL,       -- Day School / Hostel
     new_admissions_enabled      VARCHAR(10)     NULL,       -- Enable / Disable
+    is_current                  BIT             NOT NULL CONSTRAINT DF_academic_years_is_current DEFAULT 0,  -- the operating year (one per school); Active = open for fees / admissions
+    age_as_on                   DATE            NULL,       -- age counted on this date (enquiries); default 2 June of the start year
     school_id                   INT             NOT NULL,
     audit_log_id                INT             NULL,
     created_by                  VARCHAR(25)     NULL,
@@ -237,6 +239,9 @@ CREATE TABLE academic_years (
     CONSTRAINT PK_academic_years        PRIMARY KEY (academic_year_id),
     CONSTRAINT FK_academic_years_audit  FOREIGN KEY (audit_log_id) REFERENCES audit_logs(log_id)
 );
+GO
+-- At most one current year per school (Option A — see Database/academic_years_current_migration.sql)
+CREATE UNIQUE INDEX UQ_academic_years_current ON academic_years(school_id) WHERE is_current = 1;
 GO
 
 
@@ -1713,4 +1718,312 @@ CREATE TABLE fee_receipt_date_changes (
     CONSTRAINT FK_frdc_receipts            FOREIGN KEY (receipt_id) REFERENCES fee_receipts(receipt_id)
 );
 CREATE INDEX IX_frdc_receipt ON fee_receipt_date_changes (receipt_id);
+GO
+
+
+-- ============================================================
+-- 57-61. Razorpay Route (split settlement) — see gateway_route_migration.sql (Phase 156)
+-- ============================================================
+-- 57. gateway_route_accounts — Razorpay linked accounts (acc_xxx) of the school
+IF OBJECT_ID('gateway_route_accounts', 'U') IS NULL
+BEGIN
+    CREATE TABLE gateway_route_accounts (
+        route_account_id     INT           NOT NULL IDENTITY(1,1),
+        school_id            INT           NOT NULL,
+        account_name         VARCHAR(100)  NOT NULL,          -- e.g. "Tuition 6th-10th"
+        razorpay_account_id  VARCHAR(50)   NOT NULL,          -- acc_xxxxxxxxxxxxxx
+        bank_account_no      VARCHAR(30)   NULL,              -- reference only
+        is_active            BIT           NOT NULL DEFAULT 1,
+        created_by           VARCHAR(100)  NULL,
+        created_at           DATETIME      NOT NULL DEFAULT CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME),
+        CONSTRAINT PK_gateway_route_accounts PRIMARY KEY (route_account_id),
+        CONSTRAINT UQ_gra_school_acc UNIQUE (school_id, razorpay_account_id)
+    );
+    PRINT 'gateway_route_accounts created.';
+END
+ELSE PRINT 'gateway_route_accounts already exists — skipped.';
+GO
+
+-- 58. gateway_route_rules — which linked account receives a fee line
+--     category: FeeType (matched by fee type NAME — fee_types repeat per academic year)
+--               Transport (bus fee lines) | Hostel (hostel fee lines)
+IF OBJECT_ID('gateway_route_rules', 'U') IS NULL
+BEGIN
+    CREATE TABLE gateway_route_rules (
+        route_rule_id     INT           NOT NULL IDENTITY(1,1),
+        school_id         INT           NOT NULL,
+        category          VARCHAR(10)   NOT NULL,             -- FeeType | Transport | Hostel
+        fee_type_name     VARCHAR(100)  NULL,                 -- FeeType rules only; NULL = any fee type
+        route_account_id  INT           NOT NULL,
+        created_at        DATETIME      NOT NULL DEFAULT CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME),
+        CONSTRAINT PK_gateway_route_rules PRIMARY KEY (route_rule_id),
+        CONSTRAINT FK_grr_account FOREIGN KEY (route_account_id) REFERENCES gateway_route_accounts(route_account_id),
+        CONSTRAINT CK_grr_category CHECK (category IN ('FeeType', 'Transport', 'Hostel'))
+    );
+    CREATE INDEX IX_grr_school ON gateway_route_rules (school_id);
+    PRINT 'gateway_route_rules created.';
+END
+ELSE PRINT 'gateway_route_rules already exists — skipped.';
+GO
+
+-- 59. gateway_route_rule_classes — classes a rule applies to (no rows = all classes)
+IF OBJECT_ID('gateway_route_rule_classes', 'U') IS NULL
+BEGIN
+    CREATE TABLE gateway_route_rule_classes (
+        route_rule_id  INT NOT NULL,
+        class_id       INT NOT NULL,
+        CONSTRAINT PK_gateway_route_rule_classes PRIMARY KEY (route_rule_id, class_id),
+        CONSTRAINT FK_grrc_rule  FOREIGN KEY (route_rule_id) REFERENCES gateway_route_rules(route_rule_id),
+        CONSTRAINT FK_grrc_class FOREIGN KEY (class_id)      REFERENCES classes(class_id)
+    );
+    PRINT 'gateway_route_rule_classes created.';
+END
+ELSE PRINT 'gateway_route_rule_classes already exists — skipped.';
+GO
+
+-- 60. gateway_route_settings — who bears Razorpay's charges (one row per school)
+--     Parent = student's parent pays the charges (customer fee bearer) → full amounts transferred
+--              inside the order, automatically on capture.
+--     School = charges deducted from deduct_account_id's share → transfers created after capture
+--              using the payment's actual fee.
+IF OBJECT_ID('gateway_route_settings', 'U') IS NULL
+BEGIN
+    CREATE TABLE gateway_route_settings (
+        school_id          INT           NOT NULL,
+        charges_borne_by   VARCHAR(10)   NOT NULL DEFAULT 'Parent',
+        deduct_account_id  INT           NULL,
+        updated_by         VARCHAR(100)  NULL,
+        updated_at         DATETIME      NULL,
+        CONSTRAINT PK_gateway_route_settings PRIMARY KEY (school_id),
+        CONSTRAINT FK_grs_deduct_account FOREIGN KEY (deduct_account_id) REFERENCES gateway_route_accounts(route_account_id),
+        CONSTRAINT CK_grs_bearer CHECK (charges_borne_by IN ('Parent', 'School'))
+    );
+    PRINT 'gateway_route_settings created.';
+END
+ELSE PRINT 'gateway_route_settings already exists — skipped.';
+GO
+
+-- 61. gateway_route_transfers — audit of the split sent for each gateway order
+--     mode:   Order (transfers inside the Razorpay order) | AfterCapture (created after payment)
+--     status: Sent (in order) | Pending (after-capture, not yet done) | Done | Failed
+IF OBJECT_ID('gateway_route_transfers', 'U') IS NULL
+BEGIN
+    CREATE TABLE gateway_route_transfers (
+        route_transfer_id  INT            NOT NULL IDENTITY(1,1),
+        gateway_order_id   INT            NOT NULL,
+        school_id          INT            NOT NULL,
+        mode               VARCHAR(20)    NOT NULL,
+        status             VARCHAR(20)    NOT NULL,
+        plan_json          NVARCHAR(MAX)  NOT NULL,           -- [{ accountId, razorpayAccountId, name, amountPaise, lines[] }]
+        unassigned_paise   BIGINT         NOT NULL DEFAULT 0, -- lines with no rule → stays in main account
+        fee_paise          BIGINT         NULL,               -- Razorpay fee+GST (AfterCapture only)
+        response_json      NVARCHAR(MAX)  NULL,
+        error              VARCHAR(500)   NULL,
+        created_at         DATETIME       NOT NULL DEFAULT CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME),
+        updated_at         DATETIME       NULL,
+        CONSTRAINT PK_gateway_route_transfers PRIMARY KEY (route_transfer_id),
+        CONSTRAINT FK_grt_order FOREIGN KEY (gateway_order_id) REFERENCES payment_gateway_orders(gateway_order_id),
+        CONSTRAINT UQ_grt_order UNIQUE (gateway_order_id)
+    );
+    PRINT 'gateway_route_transfers created.';
+END
+ELSE PRINT 'gateway_route_transfers already exists — skipped.';
+GO
+
+
+-- ============================================================
+-- 62-63. admission_enquiries / admission_enquiry_siblings (Phase 159)
+--     Public admission enquiry form + staff follow-up. Same as
+--     admission_enquiries_migration.sql.
+
+IF OBJECT_ID('admission_enquiries', 'U') IS NULL
+BEGIN
+    CREATE TABLE admission_enquiries (
+        enquiry_id            INT             NOT NULL IDENTITY(1,1),
+        enquiry_no            VARCHAR(20)     NOT NULL,
+        school_id             INT             NOT NULL,
+        academic_year_id      INT             NULL,
+        class_id              INT             NULL,
+        enquiry_for           VARCHAR(20)     NOT NULL DEFAULT 'New Admission',   -- New Admission | Other
+        enquiry_for_other     VARCHAR(200)    NULL,
+        -- A) Student
+        student_name          VARCHAR(100)    NOT NULL,
+        father_name           VARCHAR(100)    NOT NULL,
+        mother_name           VARCHAR(100)    NULL,
+        gender                VARCHAR(10)     NULL,
+        date_of_birth         DATE            NULL,
+        father_mobile         VARCHAR(15)     NOT NULL,
+        father_email          VARCHAR(100)    NULL,
+        mother_mobile         VARCHAR(15)     NULL,
+        mother_email          VARCHAR(100)    NULL,
+        -- B) Address
+        address               VARCHAR(300)    NULL,
+        area                  VARCHAR(100)    NULL,
+        city                  VARCHAR(60)     NULL,
+        state                 VARCHAR(60)     NULL,
+        pin_code              VARCHAR(10)     NULL,
+        country               VARCHAR(60)     NULL,
+        -- C) Present school
+        present_school        VARCHAR(150)    NULL,
+        present_grade         VARCHAR(30)     NULL,
+        present_board         VARCHAR(20)     NULL,
+        present_board_other   VARCHAR(50)     NULL,
+        present_school_city   VARCHAR(60)     NULL,
+        -- D) How did you come to know about us
+        sources               VARCHAR(300)    NULL,   -- comma-separated
+        employee_reference    VARCHAR(100)    NULL,
+        source_other          VARCHAR(200)    NULL,
+        -- E) Siblings
+        sibling_count         TINYINT         NOT NULL DEFAULT 0,
+        consent               BIT             NOT NULL DEFAULT 0,
+        -- Office use only (staff)
+        status                VARCHAR(15)     NOT NULL CONSTRAINT DF_admission_enquiries_status DEFAULT 'Application',   -- Application | Exam Test | Interview | Admission | Drop
+        enquiry_date          DATE            NULL,
+        attended_by           VARCHAR(100)    NULL,
+        counselor_remarks     VARCHAR(1000)   NULL,
+        registered            BIT             NULL,
+        registration_no       VARCHAR(50)     NULL,
+        assessment_date       DATE            NULL,
+        assessment_attended_by VARCHAR(100)   NULL,
+        principal_remarks     VARCHAR(1000)   NULL,
+        -- Audit / abuse control
+        submitted_ip          VARCHAR(45)     NULL,
+        user_agent            VARCHAR(300)    NULL,
+        created_at            DATETIME        NOT NULL
+            CONSTRAINT DF_admission_enquiries_created_at
+            DEFAULT CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME),
+        updated_by            VARCHAR(100)    NULL,
+        updated_at            DATETIME        NULL,
+        CONSTRAINT PK_admission_enquiries PRIMARY KEY (enquiry_id),
+        CONSTRAINT UQ_admission_enquiries_no UNIQUE (school_id, enquiry_no),
+        CONSTRAINT FK_admission_enquiries_class FOREIGN KEY (class_id) REFERENCES classes(class_id),
+        CONSTRAINT FK_admission_enquiries_year  FOREIGN KEY (academic_year_id) REFERENCES academic_years(academic_year_id)
+    );
+    CREATE INDEX IX_admission_enquiries_school_created ON admission_enquiries (school_id, created_at DESC);
+    CREATE INDEX IX_admission_enquiries_ip_created     ON admission_enquiries (submitted_ip, created_at);
+    CREATE INDEX IX_admission_enquiries_mobile_created ON admission_enquiries (father_mobile, created_at);
+    PRINT 'Created admission_enquiries';
+END
+ELSE PRINT 'admission_enquiries already exists — skipped';
+GO
+
+IF OBJECT_ID('admission_enquiry_siblings', 'U') IS NULL
+BEGIN
+    CREATE TABLE admission_enquiry_siblings (
+        sibling_id        INT           NOT NULL IDENTITY(1,1),
+        enquiry_id        INT           NOT NULL,
+        full_name         VARCHAR(100)  NOT NULL,
+        gender            VARCHAR(10)   NULL,
+        date_of_birth     DATE          NULL,
+        current_school    VARCHAR(150)  NULL,
+        grade             VARCHAR(30)   NULL,
+        CONSTRAINT PK_admission_enquiry_siblings PRIMARY KEY (sibling_id),
+        CONSTRAINT FK_admission_enquiry_siblings_enquiry
+            FOREIGN KEY (enquiry_id) REFERENCES admission_enquiries(enquiry_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_admission_enquiry_siblings_enquiry ON admission_enquiry_siblings (enquiry_id);
+    PRINT 'Created admission_enquiry_siblings';
+END
+ELSE PRINT 'admission_enquiry_siblings already exists — skipped';
+GO
+
+
+-- ============================================================
+-- 62 (v2). admission_enquiries — redesigned form columns (Phase 160).
+--     Same as admission_enquiries_v2_migration.sql.
+IF OBJECT_ID('admission_enquiries', 'U') IS NULL
+BEGIN
+    RAISERROR('admission_enquiries does not exist — run admission_enquiries_migration.sql first.', 16, 1);
+    RETURN;
+END
+GO
+
+IF COL_LENGTH('admission_enquiries', 'academic_year_label') IS NULL
+    ALTER TABLE admission_enquiries ADD academic_year_label VARCHAR(20) NULL;
+IF COL_LENGTH('admission_enquiries', 'primary_contact') IS NULL
+    ALTER TABLE admission_enquiries ADD primary_contact VARCHAR(10) NULL;
+IF COL_LENGTH('admission_enquiries', 'contact_mobile') IS NULL
+    ALTER TABLE admission_enquiries ADD contact_mobile VARCHAR(15) NULL;
+IF COL_LENGTH('admission_enquiries', 'guardian_name') IS NULL
+    ALTER TABLE admission_enquiries ADD guardian_name VARCHAR(100) NULL;
+IF COL_LENGTH('admission_enquiries', 'guardian_mobile') IS NULL
+    ALTER TABLE admission_enquiries ADD guardian_mobile VARCHAR(15) NULL;
+IF COL_LENGTH('admission_enquiries', 'guardian_email') IS NULL
+    ALTER TABLE admission_enquiries ADD guardian_email VARCHAR(100) NULL;
+GO
+
+ALTER TABLE admission_enquiries ALTER COLUMN father_name   VARCHAR(100) NULL;
+ALTER TABLE admission_enquiries ALTER COLUMN father_mobile VARCHAR(15)  NULL;
+ALTER TABLE admission_enquiries ALTER COLUMN present_grade VARCHAR(60)  NULL;
+ALTER TABLE admission_enquiry_siblings ALTER COLUMN grade  VARCHAR(60)  NULL;
+GO
+
+UPDATE e SET
+    primary_contact     = ISNULL(e.primary_contact, 'Father'),
+    contact_mobile      = ISNULL(e.contact_mobile, e.father_mobile),
+    academic_year_label = ISNULL(e.academic_year_label, ay.academic_year)
+FROM admission_enquiries e
+LEFT JOIN academic_years ay ON ay.academic_year_id = e.academic_year_id
+WHERE e.primary_contact IS NULL OR e.contact_mobile IS NULL OR e.academic_year_label IS NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes
+               WHERE name = 'IX_admission_enquiries_contact_created'
+                 AND object_id = OBJECT_ID('admission_enquiries'))
+    CREATE INDEX IX_admission_enquiries_contact_created ON admission_enquiries (contact_mobile, created_at);
+GO
+
+PRINT 'admission_enquiries v2 columns ready.';
+
+
+-- ============================================================
+-- 64. wakeup_call_settings — parent app morning wake-up alarm (Phase 163)
+-- ============================================================
+IF OBJECT_ID('wakeup_call_settings') IS NULL
+BEGIN
+    CREATE TABLE wakeup_call_settings (
+        wakeup_call_id   INT           NOT NULL IDENTITY(1,1),
+        school_id        INT           NOT NULL,
+        is_enabled       BIT           NOT NULL CONSTRAINT DF_wakeup_call_enabled DEFAULT 0,
+        wake_time        VARCHAR(5)    NOT NULL CONSTRAINT DF_wakeup_call_time    DEFAULT '06:00',
+        days             VARCHAR(20)   NOT NULL CONSTRAINT DF_wakeup_call_days    DEFAULT '1,2,3,4,5,6',
+        sound_path       VARCHAR(300)  NULL,
+        sound_file_name  VARCHAR(200)  NULL,
+        sound_version    INT           NOT NULL CONSTRAINT DF_wakeup_call_version DEFAULT 0,
+        updated_by       VARCHAR(100)  NULL,
+        updated_at       DATETIME      NULL,
+        CONSTRAINT PK_wakeup_call_settings PRIMARY KEY (wakeup_call_id),
+        CONSTRAINT UQ_wakeup_call_school   UNIQUE (school_id)
+    );
+    PRINT 'wakeup_call_settings created.';
+END
+ELSE
+    PRINT 'wakeup_call_settings already exists — skipped.';
+GO
+
+
+-- ============================================================
+-- 65. student_lookup_values — school-editable dropdown values for the student form
+--     (Nationality / Religion / Caste Code). students columns stay plain text; the
+--     API seeds each school's default values on first read (Phase 165).
+-- ============================================================
+IF OBJECT_ID('student_lookup_values') IS NULL
+BEGIN
+    CREATE TABLE student_lookup_values (
+        lookup_id      INT           NOT NULL IDENTITY(1,1),
+        school_id      INT           NOT NULL,
+        category       VARCHAR(20)   NOT NULL,            -- Nationality | Religion | CasteCode
+        value          VARCHAR(20)   NOT NULL,            -- text written to the students column
+        display_order  INT           NOT NULL CONSTRAINT DF_slv_order  DEFAULT 0,
+        status         VARCHAR(10)   NOT NULL CONSTRAINT DF_slv_status DEFAULT 'Active',
+        created_by     VARCHAR(100)  NULL,
+        created_at     DATETIME      NOT NULL CONSTRAINT DF_slv_created
+                       DEFAULT CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'India Standard Time' AS DATETIME),
+        CONSTRAINT PK_student_lookup_values PRIMARY KEY (lookup_id),
+        CONSTRAINT UQ_student_lookup_values UNIQUE (school_id, category, value)
+    );
+    PRINT 'student_lookup_values created.';
+END
+ELSE
+    PRINT 'student_lookup_values already exists — skipped.';
 GO

@@ -21,6 +21,11 @@ namespace AscentSchools.API.Middleware
         public string ClassName   { get; set; }
         public string AdmissionNo { get; set; }
 
+        /// <summary>Academic year of StudentId after re-resolving to today's row (null = not resolved).</summary>
+        public int?   AcademicYearId { get; set; }
+        /// <summary>Child is admitted only for a year that hasn't started; ClassName is null then.</summary>
+        public bool   IsFutureYear   { get; set; }
+
         /// <summary>True when child context (DbName) is present — required for data endpoints.</summary>
         public bool HasChildContext => !string.IsNullOrEmpty(DbName);
 

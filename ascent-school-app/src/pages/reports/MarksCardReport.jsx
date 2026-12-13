@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Select, Button, Table, Row, Col, Alert, Space, Tag, Typography, App as AntApp } from 'antd'
+import { Select, Button, Table, Row, Col, Alert, Space, Tag, Typography, Checkbox, InputNumber, Tooltip, App as AntApp } from 'antd'
 import { PrinterOutlined, SearchOutlined } from '@ant-design/icons'
 import { useBrandingStore } from '../../store/brandingStore'
 import api, { apiError } from '../../api/axiosInstance'
@@ -29,6 +29,16 @@ export default function MarksCardReport() {
   const [data,     setData]     = useState(null)   // MarksCardDataDto
   const [loading,  setLoading]  = useState(false)
   const [printing, setPrinting] = useState(null)   // 'all' | studentId | null
+
+  // Pre-printed stationery: skip the letterhead and leave a blank top margin. Remembered
+  // per browser, so the office PC that prints on the school's paper keeps its setting.
+  const [preprinted, setPreprinted] = useState(() => localStorage.getItem('marksCard.preprinted') === '1')
+  const [topMargin,  setTopMargin]  = useState(() => Number(localStorage.getItem('marksCard.topMargin')) || 30)
+  const changePreprinted = (v) => { setPreprinted(v); localStorage.setItem('marksCard.preprinted', v ? '1' : '0') }
+  const changeTopMargin  = (v) => {
+    const mm = Math.min(120, Math.max(0, Number(v) || 0))
+    setTopMargin(mm); localStorage.setItem('marksCard.topMargin', String(mm))
+  }
 
   useEffect(() => {
     api.get('/school/master/academic-years?activeOnly=true').then(r => {
@@ -92,13 +102,18 @@ export default function MarksCardReport() {
         address:       address.trim(),
         logoUrl:       branding?.logoPath,
         rightImageUrl: RIGHT_IMAGE,
-        examTitle:     `PROGRESS REPORT - ${data.examTypeName || ''} (${data.academicYear || ''})`,
+        examTitle:     preprinted
+          ? `${data.examTypeName || ''} (${data.academicYear || ''})`
+          : `PROGRESS REPORT - ${data.examTypeName || ''} (${data.academicYear || ''})`,
         className:     data.className,
         sectionName:   data.sectionName,
         subjects:      data.subjects,
         students,
         attendanceMonths: data.attendanceMonths || [],
         totalWorkingDays: data.totalWorkingDays || 0,
+        preprinted,
+        topMargin,
+        minTotal:      data.minTotal ?? null,
       })
       if (win) {
         doc.autoPrint()
@@ -215,10 +230,24 @@ export default function MarksCardReport() {
                 <Tag color="purple">Grade only (not in total): {gradeOnlySubjects.map(s => s.subjectName).join(', ')}</Tag>
               )}
             </Space>
-            <Button type="primary" icon={<PrinterOutlined />} loading={printing === 'all'}
-                    disabled={data.students.length === 0 || printing !== null} onClick={printAll}>
-              Print All ({data.students.length})
-            </Button>
+            <Space wrap>
+              <Tooltip title="The paper already has the school header — print without it, leaving blank space at the top.">
+                <Checkbox checked={preprinted} onChange={(e) => changePreprinted(e.target.checked)}>
+                  Pre-printed paper
+                </Checkbox>
+              </Tooltip>
+              {preprinted && (
+                <Tooltip title="Blank space above the content. 1 line ≈ 4.2 mm, so 7 lines ≈ 30 mm.">
+                  <InputNumber size="small" min={0} max={120} step={1} value={topMargin}
+                               onChange={changeTopMargin} addonBefore="Top space" addonAfter="mm"
+                               style={{ width: 190 }} />
+                </Tooltip>
+              )}
+              <Button type="primary" icon={<PrinterOutlined />} loading={printing === 'all'}
+                      disabled={data.students.length === 0 || printing !== null} onClick={printAll}>
+                Print All ({data.students.length})
+              </Button>
+            </Space>
           </div>
 
           <Table

@@ -297,7 +297,7 @@ namespace AscentSchools.Data.Repositories.School
                           FROM students WHERE student_id = @rowId AND school_id = @schoolId
                       ), t AS (
                           SELECT sm.student_id, sm.exam_type_id,
-                                 SUM(CASE WHEN sm.is_absent = 1 THEN 0
+                                 SUM(CASE WHEN sm.is_absent = 1 THEN ISNULL(sm.activity_marks, 0)   -- absent = written only
                                           ELSE sm.marks_obtained + ISNULL(sm.activity_marks, 0) END) Total,
                                  SUM(sm.max_marks + ISNULL(sm.activity_max_marks, 0))            MaxTotal,
                                  COUNT(1)                                                          SubjectCount,
@@ -312,7 +312,7 @@ namespace AscentSchools.Data.Repositories.School
                           GROUP BY sm.student_id, sm.exam_type_id
                       ), r AS (
                           SELECT t.*,
-                                 RANK()   OVER (PARTITION BY exam_type_id ORDER BY Total DESC) [Rank],
+                                 DENSE_RANK() OVER (PARTITION BY exam_type_id ORDER BY Total DESC) [Rank],
                                  COUNT(1) OVER (PARTITION BY exam_type_id)                     RankOutOf
                           FROM t
                       )
