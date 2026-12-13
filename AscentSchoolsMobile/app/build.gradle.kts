@@ -27,8 +27,8 @@ android {
         applicationId = "in.educare.mobile"   // overridden by each flavor
         minSdk        = 24
         targetSdk     = 36
-        versionCode   = 53
-        versionName   = "5.3"
+        versionCode   = 54
+        versionName   = "5.4"
     }
 
     // ── White-label school flavors ────────────────────────────────────────────
